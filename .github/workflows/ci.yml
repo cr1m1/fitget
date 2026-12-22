@@ -88,15 +88,18 @@ jobs:
       - name: Lint Swift
         working-directory: mac
         run: swiftlint lint --strict --reporter github-actions-logging
+      # Each check runs even when one before it failed, so one macOS run reports them all.
       - name: Test FitgetKit
+        if: ${{ !cancelled() }}
         working-directory: mac/FitgetKit
         run: swift test
       - name: Build the app and its widget
+        if: ${{ !cancelled() }}
         working-directory: mac
         run: |
           xcodegen generate
           xcodebuild -project fitget.xcodeproj -scheme fitget -configuration Debug -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" build | tail -n 40
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" build > build.log 2>&1 || { grep -E "error:|warning: .*fitget" build.log | head -n 80; tail -n 30 build.log; exit 1; }
           test -d build/Build/Products/Debug/fitget.app/Contents/PlugIns/FitgetWidget.appex
 
   workflows:
