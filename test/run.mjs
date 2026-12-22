@@ -1,26 +1,12 @@
 // Loads fitget.js the way Scriptable does, on the stand-in in designer/shim.js.
-import { readFileSync } from "node:fs";
+import { createScriptable, loadEngine, runScript, sampleHistory } from "../designer/load.mjs";
 
-const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 // FITGET=min tests the one-line copy that people paste.
-const source = read(process.env.FITGET === "min" ? "../fitget.min.js" : "../fitget.js");
-export const createScriptable = new Function(`${read("../designer/shim.js")}; return createScriptable;`)();
-export const sampleHistory = new Function(`${read("../designer/sample.js")}; return sampleHistory;`)();
-const AsyncFunction = (async () => {}).constructor;
-
-export async function run(options) {
-  const { globals, out } = createScriptable(options);
-  await new AsyncFunction(...Object.keys(globals), source)(...Object.values(globals));
-  return out;
-}
-
+const min = process.env.FITGET === "min";
+export { createScriptable, sampleHistory };
+export const run = (options) => runScript(options, { min });
 /** The engine's own functions, as the web designer gets them. */
-export async function engine(options) {
-  const { globals } = createScriptable(options);
-  let api;
-  await new AsyncFunction(...Object.keys(globals), "fitgetHost", source)(...Object.values(globals), (exports) => { api = exports; });
-  return api;
-}
+export const engine = (options) => loadEngine(options, { min });
 
 const api = await engine();
 

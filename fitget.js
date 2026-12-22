@@ -4,6 +4,11 @@
 
 // fitget: widgets built from your Google Health data. https://github.com/cr1m1/fitget
 // Built from src/ by npm run build. Change that file instead.
+var __defProp = Object.defineProperty;
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
 
 // src/engine/host.ts
 var current = null;
@@ -86,6 +91,21 @@ async function accessToken() {
   const token = await requestToken(login, { grant_type: "refresh_token", refresh_token: login.refreshToken });
   return saveLogin(login, token).accessToken;
 }
+function checkClient(text2) {
+  let file;
+  try {
+    file = JSON.parse(text2);
+  } catch {
+    throw new Error("That isn't a JSON file. Download the client's JSON from Google Cloud and try again.");
+  }
+  if (file?.web) throw new Error("That's a Web application client. fitget needs a Desktop app client: create one under Clients and download its JSON.");
+  const client = file?.installed;
+  if (!client) throw new Error("That isn't a Google OAuth client file. Download it from Clients in Google Auth Platform.");
+  if (typeof client.client_id !== "string" || !client.client_id.endsWith(".apps.googleusercontent.com")) throw new Error("The file has no valid client ID. Download it again from Google Cloud.");
+  if (typeof client.client_secret !== "string" || !client.client_secret) throw new Error("The file has no client secret. Create a new secret for the client in Google Cloud, then download the JSON again.");
+  return { client_id: client.client_id, client_secret: client.client_secret, ...client.project_id && { project_id: client.project_id } };
+}
+var SCOPES = ["sleep", "health_metrics_and_measurements", "nutrition", "activity_and_fitness"].map((s) => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`);
 
 // src/engine/datatypes.ts
 var sum = (list) => list.reduce((a, b) => a + b, 0);
@@ -651,10 +671,10 @@ function splitBar(parent, parts, width, height = 8) {
     bar(parent, width, height, faint());
     return;
   }
-  const room = width - 2 * (shown.length - 1);
+  const room2 = width - 2 * (shown.length - 1);
   const total = sum(shown.map((p) => p.value));
   const line = row(parent, 2);
-  for (const { value, color } of shown) bar(line, Math.max(4, value / total * room), height, color);
+  for (const { value, color } of shown) bar(line, Math.max(4, value / total * room2), height, color);
 }
 function legend(parent, parts) {
   const line = row(parent);
@@ -1660,60 +1680,139 @@ function drawBlock(box, it, d) {
 var packDesign = ({ name, size, theme, items }) => [name, size, theme, items.map(({ block, x, y, w, h, options }) => options ? [block, x, y, w, h, options] : [block, x, y, w, h])];
 var unpackDesign = ([name, size, theme, items]) => ({ name, size, theme, items: items.map(([block, x, y, w, h, options]) => ({ block, x, y, w, h, ...options && { options } })) });
 
-// src/engine/presets.ts
-var place = (block, x, y, w, h, options) => ({ block, x, y, w, h, ...options && { options } });
-var PRESETS = [
-  { name: "Morning check", size: "large", theme: "auto", items: [
-    place("recovery", 0, 0, 2, 2),
-    place("signals", 2, 0, 2, 2),
-    place("sleep", 0, 2, 2, 2),
-    place("tonight", 2, 2, 2, 1),
-    place("debt", 2, 3, 2, 1)
-  ] },
-  { name: "Sleep lab", size: "large", theme: "night", items: [
-    place("sleep", 0, 0, 4, 2),
-    place("schedule", 0, 2, 2, 2),
-    place("debt", 2, 2, 2, 1),
-    place("regularity", 2, 3, 2, 1)
-  ] },
-  { name: "Long view", size: "large", theme: "auto", items: [
-    place("table", 0, 0, 4, 2, { set: "Overview" }),
-    place("bars", 0, 2, 2, 2, { metric: "steps", range: 365 }),
-    place("trend", 2, 2, 2, 2, { metric: "hrv", range: 365 })
-  ] },
-  { name: "Fuel", size: "large", theme: "sand", items: [
-    place("macros", 0, 0, 2, 2),
-    place("energy", 2, 0, 2, 2),
-    place("weight", 0, 2, 2, 2),
-    place("proteinWeight", 2, 2, 2, 1),
-    place("goal", 2, 3, 2, 1, { metric: "water" })
-  ] },
-  { name: "Training", size: "large", theme: "forest", items: [
-    place("rings", 0, 0, 4, 1, { metric: "steps", second: "zone", third: "activeKcal" }),
-    place("load", 0, 1, 2, 2),
-    place("workouts", 2, 1, 2, 2),
-    place("calendar", 0, 3, 4, 1, { metric: "zone" })
-  ] },
-  { name: "Patterns", size: "large", theme: "plum", items: [
-    place("link", 0, 0, 2, 2, { metric: "steps", other: "sleep" }),
-    place("link", 2, 0, 2, 2, { metric: "sleep", other: "hrv", when: "Same day" }),
-    place("changes", 0, 2, 2, 2),
-    place("weekdays", 2, 2, 2, 2, { metric: "sleep" })
-  ] },
-  { name: "Glance", size: "medium", theme: "auto", items: [
-    place("sleep", 0, 0, 2, 2),
-    place("number", 2, 0, 2, 1, { metric: "hrv" }),
-    place("macros", 2, 1, 2, 1)
-  ] },
-  { name: "Eight numbers", size: "medium", theme: "auto", items: [
-    ...["sleep", "hrv", "restingHr", "recovery"].map((metric, x) => place("number", x, 0, 1, 1, { metric })),
-    ...["steps", "zone", "eaten", "water"].map((metric, x) => place("goal", x, 1, 1, 1, { metric }))
-  ] },
-  { name: "Year of steps", size: "medium", theme: "auto", items: [place("calendar", 0, 0, 4, 2, { metric: "steps" })] },
-  { name: "Pocket", size: "small", theme: "auto", items: [place("today", 0, 0, 2, 2)] },
-  { name: "Recovery", size: "small", theme: "black", items: [place("recovery", 0, 0, 2, 2)] },
-  { name: "Balance", size: "small", theme: "sky", items: [place("debt", 0, 0, 2, 1), place("goal", 0, 1, 1, 1, { metric: "steps" }), place("goal", 1, 1, 1, 1, { metric: "protein" })] }
-];
+// src/engine/editor.ts
+var editor_exports = {};
+__export(editor_exports, {
+  NO_COLOR: () => NO_COLOR,
+  OPTION_NAMES: () => OPTION_NAMES,
+  addBlock: () => addBlock,
+  blockGroups: () => blockGroups,
+  clone: () => clone,
+  commit: () => commit,
+  copy: () => copy,
+  duplicateBlock: () => duplicateBlock,
+  fits: () => fits,
+  moveBlock: () => moveBlock,
+  plainText: () => plainText,
+  redo: () => redo,
+  removeBlock: () => removeBlock,
+  resizeBlock: () => resizeBlock,
+  resizeWidget: () => resizeWidget,
+  room: () => room,
+  setOption: () => setOption,
+  startHistory: () => startHistory,
+  undo: () => undo,
+  valid: () => valid
+});
+var clone = (value) => JSON.parse(JSON.stringify(value));
+var copy = (design) => clone(design);
+var valid = (design) => {
+  try {
+    return checkDesign(clone(design));
+  } catch {
+    return null;
+  }
+};
+var covers = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+function fits(design, area, skip) {
+  const { cols, rows } = SIZES[design.size];
+  return area.x >= 0 && area.y >= 0 && area.x + area.w <= cols && area.y + area.h <= rows && !design.items.some((it, i) => i !== skip && covers(it, area));
+}
+function room(design, w, h, near = { x: 0, y: 0 }, skip) {
+  const { cols, rows } = SIZES[design.size];
+  const places = [];
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (fits(design, { x, y, w, h }, skip)) places.push({ x, y });
+  const away = (p) => Math.abs(p.x - near.x) + Math.abs(p.y - near.y);
+  return places.sort((a, b) => away(a) - away(b))[0] ?? null;
+}
+function addBlock(design, block, near, options) {
+  const sizes = blockById(block).sizes;
+  const preferred = [...sizes].sort((a, b) => (a.join() === "2,2" ? -1 : 0) - (b.join() === "2,2" ? -1 : 0));
+  for (const [w, h] of preferred) {
+    const blocked = near && !fits(design, { ...near, w, h }) && sizes.some(([a, b]) => fits(design, { ...near, w: a, h: b }));
+    const place2 = blocked ? null : room(design, w, h, near ?? void 0);
+    if (!place2) continue;
+    const next = copy(design);
+    next.items.push({ block, ...place2, w, h, ...options && { options } });
+    return { design: next, selected: next.items.length - 1 };
+  }
+  return { message: design.size === "large" ? "No room. Remove or shrink a block first." : "No room. Remove a block or pick a larger widget." };
+}
+function removeBlock(design, index) {
+  const next = copy(design);
+  next.items.splice(index, 1);
+  return { design: next, selected: null };
+}
+function moveBlock(design, index, x, y) {
+  const next = copy(design);
+  const it = next.items[index];
+  if (!it) return { message: "That block is gone." };
+  const other = next.items.find((o, i) => i !== index && o.x === x && o.y === y && o.w === it.w && o.h === it.h);
+  if (other) {
+    [other.x, other.y, it.x, it.y] = [it.x, it.y, x, y];
+    return { design: next, selected: index };
+  }
+  if (fits(next, { ...it, x, y }, index)) {
+    Object.assign(it, { x, y });
+    return { design: next, selected: index };
+  }
+  return { message: "That spot is taken." };
+}
+function resizeBlock(design, index, w, h) {
+  const it = design.items[index];
+  if (!it) return { message: "That block is gone." };
+  const place2 = room(design, w, h, it, index);
+  if (!place2) return { message: "No room for that size." };
+  const next = copy(design);
+  Object.assign(next.items[index] ?? {}, place2, { w, h });
+  return { design: next, selected: index };
+}
+function duplicateBlock(design, index) {
+  const it = design.items[index];
+  if (!it) return { message: "That block is gone." };
+  const place2 = room(design, it.w, it.h, it);
+  if (!place2) return { message: "No room for a copy." };
+  const next = copy(design);
+  next.items.push({ ...clone(it), ...place2 });
+  return { design: next, selected: next.items.length - 1 };
+}
+function resizeWidget(design, size) {
+  const { cols, rows } = SIZES[size];
+  const keep = design.items.filter((it) => it.x + it.w <= cols && it.y + it.h <= rows);
+  const lost = design.items.length - keep.length;
+  return {
+    design: { ...copy(design), size, items: clone(keep) },
+    selected: null,
+    ...lost && { message: `${lost} ${lost === 1 ? "block" : "blocks"} didn't fit. Undo brings ${lost === 1 ? "it" : "them"} back.` }
+  };
+}
+function setOption(design, index, key, value, standard) {
+  const next = copy(design);
+  const it = next.items[index];
+  if (!it) return { message: "That block is gone." };
+  const drop = value === void 0 || value === standard;
+  const options = Object.fromEntries(Object.entries({ ...it.options, [key]: value }).filter(([k]) => !(drop && k === key) && !(key === "metric" && k === "goal")));
+  if (Object.keys(options).length) it.options = options;
+  else delete it.options;
+  return { design: next, selected: index };
+}
+var startHistory = (design) => ({ past: [], present: design, future: [] });
+function commit(history, design) {
+  if (JSON.stringify(design) === JSON.stringify(history.present)) return history;
+  return { past: [...history.past.slice(-99), history.present], present: design, future: [] };
+}
+function undo(history) {
+  const previous = history.past[history.past.length - 1];
+  return previous ? { past: history.past.slice(0, -1), present: previous, future: [history.present, ...history.future] } : history;
+}
+function redo(history) {
+  const [next, ...rest] = history.future;
+  return next ? { past: [...history.past, history.present], present: next, future: rest } : history;
+}
+var OPTION_NAMES = { metric: "Shows", second: "Second", third: "Third", other: "Against", when: "Compare", range: "Period", goal: "Daily goal", set: "Metrics" };
+var NO_COLOR = /* @__PURE__ */ new Set(["rings", "table", "changes", "updated"]);
+var plainText = (text2) => text2.normalize("NFKD").toLowerCase();
+var blockGroups = () => ["All", ...new Set(Object.values(BLOCKS).map((b) => b.group))];
 
 // src/engine/history.ts
 var YEAR = 365;
@@ -1781,6 +1880,100 @@ async function loadHistory(types, { maxAge, inWidget }) {
   return { history, problems };
 }
 
+// src/engine/presets.ts
+var place = (block, x, y, w, h, options) => ({ block, x, y, w, h, ...options && { options } });
+var PRESETS = [
+  { name: "Morning check", size: "large", theme: "auto", items: [
+    place("recovery", 0, 0, 2, 2),
+    place("signals", 2, 0, 2, 2),
+    place("sleep", 0, 2, 2, 2),
+    place("tonight", 2, 2, 2, 1),
+    place("debt", 2, 3, 2, 1)
+  ] },
+  { name: "Sleep lab", size: "large", theme: "night", items: [
+    place("sleep", 0, 0, 4, 2),
+    place("schedule", 0, 2, 2, 2),
+    place("debt", 2, 2, 2, 1),
+    place("regularity", 2, 3, 2, 1)
+  ] },
+  { name: "Long view", size: "large", theme: "auto", items: [
+    place("table", 0, 0, 4, 2, { set: "Overview" }),
+    place("bars", 0, 2, 2, 2, { metric: "steps", range: 365 }),
+    place("trend", 2, 2, 2, 2, { metric: "hrv", range: 365 })
+  ] },
+  { name: "Fuel", size: "large", theme: "sand", items: [
+    place("macros", 0, 0, 2, 2),
+    place("energy", 2, 0, 2, 2),
+    place("weight", 0, 2, 2, 2),
+    place("proteinWeight", 2, 2, 2, 1),
+    place("goal", 2, 3, 2, 1, { metric: "water" })
+  ] },
+  { name: "Training", size: "large", theme: "forest", items: [
+    place("rings", 0, 0, 4, 1, { metric: "steps", second: "zone", third: "activeKcal" }),
+    place("load", 0, 1, 2, 2),
+    place("workouts", 2, 1, 2, 2),
+    place("calendar", 0, 3, 4, 1, { metric: "zone" })
+  ] },
+  { name: "Patterns", size: "large", theme: "plum", items: [
+    place("link", 0, 0, 2, 2, { metric: "steps", other: "sleep" }),
+    place("link", 2, 0, 2, 2, { metric: "sleep", other: "hrv", when: "Same day" }),
+    place("changes", 0, 2, 2, 2),
+    place("weekdays", 2, 2, 2, 2, { metric: "sleep" })
+  ] },
+  { name: "Glance", size: "medium", theme: "auto", items: [
+    place("sleep", 0, 0, 2, 2),
+    place("number", 2, 0, 2, 1, { metric: "hrv" }),
+    place("macros", 2, 1, 2, 1)
+  ] },
+  { name: "Eight numbers", size: "medium", theme: "auto", items: [
+    ...["sleep", "hrv", "restingHr", "recovery"].map((metric, x) => place("number", x, 0, 1, 1, { metric })),
+    ...["steps", "zone", "eaten", "water"].map((metric, x) => place("goal", x, 1, 1, 1, { metric }))
+  ] },
+  { name: "Year of steps", size: "medium", theme: "auto", items: [place("calendar", 0, 0, 4, 2, { metric: "steps" })] },
+  { name: "Pocket", size: "small", theme: "auto", items: [place("today", 0, 0, 2, 2)] },
+  { name: "Recovery", size: "small", theme: "black", items: [place("recovery", 0, 0, 2, 2)] },
+  { name: "Balance", size: "small", theme: "sky", items: [place("debt", 0, 0, 2, 1), place("goal", 0, 1, 1, 1, { metric: "steps" }), place("goal", 1, 1, 1, 1, { metric: "protein" })] }
+];
+
+// src/engine/api.ts
+var api = {
+  METRICS,
+  BLOCKS,
+  SIZES,
+  THEMES,
+  HUES,
+  TYPES,
+  DEFAULTS,
+  PRESETS,
+  HealthData,
+  GAP,
+  PADDING,
+  addDays,
+  localDay,
+  today,
+  split,
+  checkDesign,
+  drawDesign,
+  drawBlock,
+  areaSize,
+  widgetSize,
+  packDesign,
+  unpackDesign,
+  optionsOf,
+  hueOf,
+  typesFor,
+  format,
+  rangeName,
+  shortName,
+  setHost,
+  loadHistory,
+  signIn,
+  signedIn,
+  checkClient,
+  SCOPES,
+  editor: editor_exports
+};
+
 // src/engine/lock.ts
 var LOCK_METRICS = ["sleep", "hrv", "eaten"];
 var LOCK = {
@@ -1840,13 +2033,13 @@ async function savedDesigns() {
   return [...here.filter((design) => !sent.some((other) => sameDesign(design, other))), ...sent];
 }
 function chooseDesign(designs, family, parameter) {
-  const fits = designs.filter((design) => design.size === family);
+  const fits2 = designs.filter((design) => design.size === family);
   if (parameter) {
-    const named = fits.find((design) => sameName(design.name, parameter));
+    const named = fits2.find((design) => sameName(design.name, parameter));
     if (!named) throw new Error(`No ${family} design named "${parameter}"`);
     return named;
   }
-  return fits[fits.length - 1] ?? DEFAULTS[family] ?? DEFAULTS.large;
+  return fits2[fits2.length - 1] ?? DEFAULTS[family] ?? DEFAULTS.large;
 }
 async function runInWidget() {
   const family = config.widgetFamily ?? "large";
@@ -2019,7 +2212,7 @@ function scriptableHost() {
 // src/main.ts
 setHost(scriptableHost());
 if (typeof fitgetHost === "function") {
-  fitgetHost({ METRICS, BLOCKS, SIZES, THEMES, HUES, TYPES, DEFAULTS, HealthData, addDays, localDay, GAP, PADDING, split, checkDesign, drawDesign, drawBlock, areaSize, widgetSize, packDesign, unpackDesign, optionsOf, hueOf, typesFor, format, rangeName, shortName, PRESETS });
+  fitgetHost(api);
 } else {
   try {
     await (config.runsInWidget ? runInWidget() : runInApp());

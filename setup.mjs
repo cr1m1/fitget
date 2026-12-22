@@ -13,33 +13,24 @@ import { createHash, randomBytes } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { loadEngine } from "./designer/load.mjs";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
 
 const here = import.meta.dirname;
+const engine = await loadEngine();
 const HOME = process.env.FITGET_HOME ?? here;
 const PORT = Number(process.env.FITGET_PORT ?? 5199);
 const DIST = join(here, "web/dist");
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const REDIRECT = ORIGIN; // Google surely accepts a bare loopback address for desktop clients, so sign-in returns to /
 const ICLOUD = process.env.FITGET_ICLOUD ?? join(homedir(), "Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents"); // the variable is for trying it out
-const SCOPES = ["sleep", "health_metrics_and_measurements", "nutrition", "activity_and_fitness"]
-  .map((s) => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`);
+const SCOPES = engine.SCOPES;
 
-/**
- * Checks a client file from Google Cloud and returns its `installed` part, or throws a sentence that says
- * what to fix. Runs the moment the file arrives, so mistakes show while the console is still open.
- */
+/** Checks a Google client file with the engine's own check, which the Mac app uses too. Throws a sentence. */
 export function checkClient(text) {
-  let file;
-  try { file = JSON.parse(text); } catch { throw new Error("That isn't a JSON file. Download the client's JSON from Google Cloud and try again."); }
-  if (file?.web) throw new Error("That's a Web application client. fitget needs a Desktop app client: create one under Clients and download its JSON.");
-  const client = file?.installed;
-  if (!client) throw new Error("That isn't a Google OAuth client file. Download it from Clients in Google Auth Platform.");
-  if (typeof client.client_id !== "string" || !client.client_id.endsWith(".apps.googleusercontent.com")) throw new Error("The file has no valid client ID. Download it again from Google Cloud.");
-  if (typeof client.client_secret !== "string" || !client.client_secret) throw new Error("The file has no client secret. Create a new secret for the client in Google Cloud, then download the JSON again.");
-  return client;
+  return engine.checkClient(text);
 }
 
 /** The client file in the fitget folder, or null when there is none yet. */

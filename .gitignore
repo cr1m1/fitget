@@ -6,3 +6,13 @@ test/previews/
 web/dist/
 test-results/
 playwright-report/
+
+# Mac app: xcodegen makes the project, plists and entitlements from mac/project.yml.
+mac/fitget.xcodeproj/
+mac/App/Info.plist
+mac/App/fitget.entitlements
+mac/Widget/Info.plist
+mac/Widget/FitgetWidget.entitlements
+mac/FitgetKit/.build/
+mac/build/
+.swiftpm/

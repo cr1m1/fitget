@@ -1,12 +1,10 @@
 // Settings for the whole widget, or for the selected block. Forms come from the block catalog,
 // so a new block or option needs no code here.
 import { blockById, type Design, HUES, hueOf, METRICS, metricById, type Option, optionsOf, rangeName, THEMES } from "../engine";
-import { room } from "../editor";
+import { NO_COLOR, OPTION_NAMES, room } from "../../../src/engine/editor";
 import type { Scheme } from "../render";
 import { Segmented } from "./Segmented";
 
-const NAMES: Partial<Record<string, string>> = { metric: "Shows", second: "Second", third: "Third", other: "Against", when: "Compare", range: "Period", goal: "Daily goal", set: "Metrics" };
-const NO_COLOR = new Set(["rings", "table", "changes", "updated"]);
 
 interface Props {
   design: Design; selected: number | null; scheme: Scheme;
@@ -41,7 +39,7 @@ export function Inspector({ design, selected, scheme, onTheme, onResize, onOptio
   const o = optionsOf(it) as unknown as Record<string, string | number | undefined>;
   const metricId = typeof o.metric === "string" ? o.metric : undefined;
   const field = (key: string, option: Option) => {
-    const label = NAMES[key] ?? key;
+    const label = OPTION_NAMES[key] ?? key;
     const set = (value: string | number | undefined) => { onOption(key, value, option.value); };
     if (option.kind === "number" || option.kind === "goal") {
       const standard = option.value ?? (metricId ? metricById(metricId).goal : undefined);
