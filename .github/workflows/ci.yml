@@ -1,14 +1,44 @@
 name: CI
 
 on:
+  # Every branch, so work is checked before it reaches a pull request.
   push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # Constraints: types, lint rules, module boundaries, built files, size budget.
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Lint (strict type-aware rules, fitget rules, boundaries)
+        run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Built files match the source
+        run: |
+          if ! git diff --exit-code -- fitget.js fitget.min.js designer/engine.js; then
+            echo "::error::fitget.js, fitget.min.js or designer/engine.js is out of date. Run npm run build and commit the result."
+            exit 1
+          fi
+      - run: npm run size
+      - name: No known vulnerabilities in dependencies
+        run: npm audit --audit-level=moderate
+
+  # Verification: end-to-end script tests, host contract, property tests, lint-rule tests.
   test:
     runs-on: ubuntu-latest
     steps:
@@ -18,16 +48,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run build
-      - name: Built files match the source
-        run: |
-          if ! git diff --exit-code -- fitget.js fitget.min.js designer/engine.js; then
-            echo "::error::fitget.js, fitget.min.js or designer/engine.js is out of date. Run npm run build and commit the result."
-            exit 1
-          fi
       - run: npm test
-      - run: npm run size
+
+  workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint GitHub workflows
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
+          ./actionlint -color
 
   secrets:
     runs-on: ubuntu-latest

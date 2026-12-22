@@ -82,13 +82,22 @@ The designer runs the same `fitget.js` that the phone runs, on a stand-in for Sc
 
 ## Develop
 
-The engine's source is [`src/fitget.ts`](src/fitget.ts), in strict TypeScript. [`src/scriptable.d.ts`](src/scriptable.d.ts) lists the part of Scriptable it may use.
+The engine is strict TypeScript in [`src/`](src):
 
+- [`src/engine/`](src/engine) holds everything that runs on every host: data types, metrics, blocks, designs and drawing.
+- [`src/engine/host.ts`](src/engine/host.ts) is the host contract. The engine reaches the network, storage, secrets and the clock only through it.
+- [`src/scriptable/`](src/scriptable) adapts the contract to Scriptable and runs the phone's menus and widgets.
+- [`src/scriptable.d.ts`](src/scriptable.d.ts) lists the part of Scriptable the code may use.
+
+Commands:
+
+- `npm run check` runs every check below, in the order CI runs them.
+- `npm run lint` runs ESLint with type-aware rules and fitget's own rules in [`eslint/`](eslint). They keep the engine off host APIs and enforce the module boundaries.
+- `npm run typecheck` checks `src/` and the tests with the TypeScript compiler.
 - `npm run build` writes `fitget.js`, `fitget.min.js` and `designer/engine.js` from `src/`. Run it after every change there, and commit what it writes.
-- `npm run typecheck` checks `src/` with the TypeScript compiler.
-- `npm test` runs the tests with Vitest, against `fitget.js` and against its one-line build.
-- `npm run preview` draws every block with SwiftUI into `test/previews/`. It needs Xcode's command-line tools.
+- `npm test` runs the tests with Vitest: the script end to end on a Scriptable stand-in, the host contract against every adapter, property tests for the grid, and tests for the lint rules.
 - `npm run size` checks that `fitget.min.js` stays under its 80 KB budget.
+- `npm run preview` draws every block with SwiftUI into `test/previews/`. It needs Xcode's command-line tools.
 
 The [roadmap](docs/ROADMAP.md) describes what comes next: a native macOS app with desktop widgets.
 
