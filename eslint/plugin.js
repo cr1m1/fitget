@@ -7,6 +7,8 @@ const HOST_GLOBALS = new Map([
   ["Keychain", "secrets"],
 ]);
 const APP_GLOBALS = new Set(["Alert", "Pasteboard", "Script", "URLScheme", "config", "args", "Data", "Device"]);
+// Web APIs that Scriptable and JavaScriptCore lack, though browsers and Node have them.
+const MISSING = new Map([["structuredClone", "clone() from src/engine/editor.ts"], ["atob", "a helper that works on every host"], ["btoa", "a helper that works on every host"], ["TextEncoder", "a helper that works on every host"], ["setTimeout", "the host contract"]]);
 // Device.screenSize is how the engine learns widget sizes; it belongs to drawing, like ListWidget.
 const DRAWING_OK = new Set(["Device"]);
 
@@ -15,6 +17,7 @@ const hostOnly = {
   meta: { type: "problem", schema: [], messages: {
     clock: "The engine reads the clock only through the host contract, so tests and the Mac widget can control time. Use now() from src/engine/host.ts, or today() from src/engine/dates.ts.",
     host: "{{name}} is {{what}}, which the engine reaches only through the host contract. Use host().{{field}} from src/engine/host.ts, and add what you need to the Host interface and every adapter.",
+    missing: "{{name}} works in browsers and Node but not in Scriptable or the Mac widget's JavaScriptCore. Use {{instead}}.",
     app: "{{name}} belongs to running inside Scriptable, not to the engine. Put this code in src/scriptable/, which may use Scriptable's whole API.",
   } },
   create(context) {
@@ -39,6 +42,7 @@ const hostOnly = {
         if (!isGlobal(node)) return;
         const what = HOST_GLOBALS.get(node.name);
         if (what) context.report({ node, messageId: "host", data: { name: node.name, what, field: field[what] } });
+        else if (MISSING.has(node.name)) context.report({ node, messageId: "missing", data: { name: node.name, instead: MISSING.get(node.name) } });
         else if (APP_GLOBALS.has(node.name) && !DRAWING_OK.has(node.name)) context.report({ node, messageId: "app", data: { name: node.name } });
       },
     };

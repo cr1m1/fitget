@@ -1,0 +1,79 @@
+# The Mac app and its widget. Generate the Xcode project with `xcodegen` in this folder, then open fitget.xcodeproj.
+# To run widgets, set your own team in Signing & Capabilities: macOS only shows widgets from signed apps.
+name: fitget
+options:
+  bundleIdPrefix: app.fitget
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.10"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    ENABLE_HARDENED_RUNTIME: YES
+    DEAD_CODE_STRIPPING: YES
+    # The group the app and the widget share, for designs and saved history. Change it with your team ID.
+    FITGET_APP_GROUP: "$(DEVELOPMENT_TEAM).app.fitget.shared"
+packages:
+  FitgetKit:
+    path: FitgetKit
+targets:
+  fitget:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: FitgetKit
+      - target: FitgetWidget
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: fitget
+        LSApplicationCategoryType: public.app-category.healthcare-fitness
+        NSHumanReadableCopyright: MIT license
+        FitgetAppGroup: "$(FITGET_APP_GROUP)"
+        FitgetKeychainGroup: "$(AppIdentifierPrefix)app.fitget.shared"
+    entitlements:
+      path: App/fitget.entitlements
+      properties:
+        # Not sandboxed: the app writes to Scriptable's iCloud folder, which a sandboxed app can't reach.
+        com.apple.security.application-groups: ["$(FITGET_APP_GROUP)"]
+        keychain-access-groups: ["$(AppIdentifierPrefix)app.fitget.shared"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.fitget
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+  FitgetWidget:
+    type: app-extension
+    platform: macOS
+    sources: [Widget]
+    dependencies:
+      - package: FitgetKit
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: fitget
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        FitgetAppGroup: "$(FITGET_APP_GROUP)"
+        FitgetKeychainGroup: "$(AppIdentifierPrefix)app.fitget.shared"
+    entitlements:
+      path: Widget/FitgetWidget.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.application-groups: ["$(FITGET_APP_GROUP)"]
+        keychain-access-groups: ["$(AppIdentifierPrefix)app.fitget.shared"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.fitget.widget
+schemes:
+  fitget:
+    build:
+      targets:
+        fitget: all
+        FitgetWidget: all
