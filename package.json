@@ -9,25 +9,39 @@
     "node": ">=20.11"
   },
   "scripts": {
-    "start": "node setup.mjs",
+    "start": "npm run build:web && node setup.mjs",
     "build": "node designer/build.mjs",
     "test": "vitest run && FITGET=min vitest run",
     "preview": "node test/preview.mjs",
     "size": "node -e \"const n=require('fs').statSync('fitget.min.js').size; if (n > 80000) { console.error('fitget.min.js is ' + n + ' bytes, over the 80000 byte budget. Make the script smaller before adding more.'); process.exit(1) } console.log('fitget.min.js: ' + n + ' bytes')\"",
-    "typecheck": "tsc -p .",
+    "typecheck": "tsc -p . && tsc -p web && tsc -p test/e2e",
     "lint": "eslint . --max-warnings 0",
-    "check": "npm run lint && npm run typecheck && npm run build && npm test && npm run size"
+    "check": "npm run lint && npm run typecheck && npm run build && npm run build:web && npm test && npm run size",
+    "build:web": "vite build web --logLevel warn",
+    "dev": "vite web",
+    "e2e": "npm run build:web && playwright test --trace off"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.63.0",
     "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "fast-check": "5.0.1",
     "globals": "17.15.1",
     "terser": "5.51.4",
     "typescript": "5.9.3",
     "typescript-eslint": "8.77.0",
+    "vite": "8.4.5",
     "vitest": "4.1.12"
+  },
+  "dependencies": {
+    "qrcode-generator": "2.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

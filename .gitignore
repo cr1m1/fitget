@@ -3,3 +3,6 @@ client_secret*.json
 node_modules/
 test/previews/
 .DS_Store
+web/dist/
+test-results/
+playwright-report/

@@ -1,6 +1,9 @@
-// Ready-made designs. Each is a normal design that can be edited.
-const place = (block, x, y, w, h, options) => ({ block, x, y, w, h, ...(options && { options }) });
-const PRESETS = [
+// Ready-made designs that both designers offer. Each is a normal design that can be edited.
+import type { Design, Item } from "./designs";
+
+const place = (block: string, x: number, y: number, w: number, h: number, options?: Item["options"]): Item => ({ block, x, y, w, h, ...(options && { options }) });
+
+export const PRESETS: Design[] = [
   { name: "Morning check", size: "large", theme: "auto", items: [
     place("recovery", 0, 0, 2, 2), place("signals", 2, 0, 2, 2), place("sleep", 0, 2, 2, 2), place("tonight", 2, 2, 2, 1), place("debt", 2, 3, 2, 1)] },
   { name: "Sleep lab", size: "large", theme: "night", items: [

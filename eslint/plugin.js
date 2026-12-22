@@ -75,6 +75,25 @@ const boundaries = {
   },
 };
 
+/** web/ draws with the engine, never with Scriptable's host code, so the designer can't drift from the phone. */
+/** @type {import("eslint").Rule.RuleModule} */
+const webBoundaries = {
+  meta: { type: "problem", schema: [], messages: {
+    host: "The web designer must not import {{target}}. It uses src/engine/ with its own host in web/src/engine.ts. If you need something from the phone's code, move it into src/engine/.",
+  } },
+  create(context) {
+    const root = context.cwd;
+    const check = (node) => {
+      const spec = node.source?.value;
+      if (typeof spec !== "string" || !spec.startsWith(".")) return;
+      const target = relative(root, resolve(dirname(context.filename), spec.replace(/\?raw$/, "")));
+      const allowed = target.startsWith("web/") || target.startsWith("src/engine/") || ["designer/shim.js", "designer/sample.js", "fitget.min.js"].includes(target);
+      if (!allowed) context.report({ node, messageId: "host", data: { target } });
+    };
+    return { ImportDeclaration: check, ExportNamedDeclaration: check, ExportAllDeclaration: check };
+  },
+};
+
 /** @type {import("eslint").Rule.RuleModule} */
 const noExportLet = {
   meta: { type: "problem", schema: [], messages: {
@@ -85,4 +104,4 @@ const noExportLet = {
   },
 };
 
-export default { meta: { name: "eslint-plugin-fitget" }, rules: { "host-only": hostOnly, boundaries, "no-export-let": noExportLet } };
+export default { meta: { name: "eslint-plugin-fitget" }, rules: { "host-only": hostOnly, boundaries, "web-boundaries": webBoundaries, "no-export-let": noExportLet } };

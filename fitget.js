@@ -1584,9 +1584,9 @@ function widgetSize(size) {
   const [short, wide, tall] = screen >= 428 ? [170, 364, 382] : screen >= 390 ? [158, 338, 354] : screen >= 375 ? [155, 329, 345] : [141, 292, 311];
   return { small: [short, short], medium: [wide, short], large: [wide, tall] }[size];
 }
-function areaSize(size, { w, h }) {
+function areaSize(size, { w, h }, frame = widgetSize(size)) {
   const { cols, rows } = SIZES[size];
-  const [width, height] = widgetSize(size);
+  const [width, height] = frame;
   const cell = (length, count2) => (length - 2 * PADDING - (count2 - 1) * GAP) / count2;
   return new Size(w * cell(width, cols) + (w - 1) * GAP, h * cell(height, rows) + (h - 1) * GAP);
 }
@@ -1604,7 +1604,7 @@ function split(items, area) {
   }
   throw new Error("Blocks in this design interlock. Move one of them.");
 }
-function drawDesign(design, d) {
+function drawDesign(design, d, frame = widgetSize(design.size)) {
   const theme = THEMES[design.theme] ?? AUTO_THEME;
   setMode(theme.mode);
   const widget = new ListWidget();
@@ -1617,9 +1617,9 @@ function drawDesign(design, d) {
   } else widget.backgroundColor = tone("#ffffff", "#191919");
   widget.setPadding(PADDING, PADDING, PADDING, PADDING);
   const { cols, rows } = SIZES[design.size];
-  const place = (parent, node) => {
+  const place2 = (parent, node) => {
     const box = parent.addStack();
-    box.size = areaSize(design.size, node.area);
+    box.size = areaSize(design.size, node.area, frame);
     if (node.item) {
       drawBlock(box, node.item, d);
       return;
@@ -1628,10 +1628,10 @@ function drawDesign(design, d) {
     if (node.axis === "rows") box.layoutVertically();
     node.parts.forEach((part, i) => {
       if (i) box.addSpacer(GAP);
-      place(box, part);
+      place2(box, part);
     });
   };
-  place(widget, split(design.items, { x: 0, y: 0, w: cols, h: rows }));
+  place2(widget, split(design.items, { x: 0, y: 0, w: cols, h: rows }));
   return widget;
 }
 function drawBlock(box, it, d) {
@@ -1659,6 +1659,61 @@ function drawBlock(box, it, d) {
 }
 var packDesign = ({ name, size, theme, items }) => [name, size, theme, items.map(({ block, x, y, w, h, options }) => options ? [block, x, y, w, h, options] : [block, x, y, w, h])];
 var unpackDesign = ([name, size, theme, items]) => ({ name, size, theme, items: items.map(([block, x, y, w, h, options]) => ({ block, x, y, w, h, ...options && { options } })) });
+
+// src/engine/presets.ts
+var place = (block, x, y, w, h, options) => ({ block, x, y, w, h, ...options && { options } });
+var PRESETS = [
+  { name: "Morning check", size: "large", theme: "auto", items: [
+    place("recovery", 0, 0, 2, 2),
+    place("signals", 2, 0, 2, 2),
+    place("sleep", 0, 2, 2, 2),
+    place("tonight", 2, 2, 2, 1),
+    place("debt", 2, 3, 2, 1)
+  ] },
+  { name: "Sleep lab", size: "large", theme: "night", items: [
+    place("sleep", 0, 0, 4, 2),
+    place("schedule", 0, 2, 2, 2),
+    place("debt", 2, 2, 2, 1),
+    place("regularity", 2, 3, 2, 1)
+  ] },
+  { name: "Long view", size: "large", theme: "auto", items: [
+    place("table", 0, 0, 4, 2, { set: "Overview" }),
+    place("bars", 0, 2, 2, 2, { metric: "steps", range: 365 }),
+    place("trend", 2, 2, 2, 2, { metric: "hrv", range: 365 })
+  ] },
+  { name: "Fuel", size: "large", theme: "sand", items: [
+    place("macros", 0, 0, 2, 2),
+    place("energy", 2, 0, 2, 2),
+    place("weight", 0, 2, 2, 2),
+    place("proteinWeight", 2, 2, 2, 1),
+    place("goal", 2, 3, 2, 1, { metric: "water" })
+  ] },
+  { name: "Training", size: "large", theme: "forest", items: [
+    place("rings", 0, 0, 4, 1, { metric: "steps", second: "zone", third: "activeKcal" }),
+    place("load", 0, 1, 2, 2),
+    place("workouts", 2, 1, 2, 2),
+    place("calendar", 0, 3, 4, 1, { metric: "zone" })
+  ] },
+  { name: "Patterns", size: "large", theme: "plum", items: [
+    place("link", 0, 0, 2, 2, { metric: "steps", other: "sleep" }),
+    place("link", 2, 0, 2, 2, { metric: "sleep", other: "hrv", when: "Same day" }),
+    place("changes", 0, 2, 2, 2),
+    place("weekdays", 2, 2, 2, 2, { metric: "sleep" })
+  ] },
+  { name: "Glance", size: "medium", theme: "auto", items: [
+    place("sleep", 0, 0, 2, 2),
+    place("number", 2, 0, 2, 1, { metric: "hrv" }),
+    place("macros", 2, 1, 2, 1)
+  ] },
+  { name: "Eight numbers", size: "medium", theme: "auto", items: [
+    ...["sleep", "hrv", "restingHr", "recovery"].map((metric, x) => place("number", x, 0, 1, 1, { metric })),
+    ...["steps", "zone", "eaten", "water"].map((metric, x) => place("goal", x, 1, 1, 1, { metric }))
+  ] },
+  { name: "Year of steps", size: "medium", theme: "auto", items: [place("calendar", 0, 0, 4, 2, { metric: "steps" })] },
+  { name: "Pocket", size: "small", theme: "auto", items: [place("today", 0, 0, 2, 2)] },
+  { name: "Recovery", size: "small", theme: "black", items: [place("recovery", 0, 0, 2, 2)] },
+  { name: "Balance", size: "small", theme: "sky", items: [place("debt", 0, 0, 2, 1), place("goal", 0, 1, 1, 1, { metric: "steps" }), place("goal", 1, 1, 1, 1, { metric: "protein" })] }
+];
 
 // src/engine/history.ts
 var YEAR = 365;
@@ -1964,7 +2019,7 @@ function scriptableHost() {
 // src/main.ts
 setHost(scriptableHost());
 if (typeof fitgetHost === "function") {
-  fitgetHost({ METRICS, BLOCKS, SIZES, THEMES, HUES, TYPES, DEFAULTS, HealthData, addDays, localDay, GAP, PADDING, split, checkDesign, drawDesign, drawBlock, areaSize, widgetSize, packDesign, unpackDesign, optionsOf, hueOf, typesFor, format, rangeName, shortName });
+  fitgetHost({ METRICS, BLOCKS, SIZES, THEMES, HUES, TYPES, DEFAULTS, HealthData, addDays, localDay, GAP, PADDING, split, checkDesign, drawDesign, drawBlock, areaSize, widgetSize, packDesign, unpackDesign, optionsOf, hueOf, typesFor, format, rangeName, shortName, PRESETS });
 } else {
   try {
     await (config.runsInWidget ? runInWidget() : runInApp());

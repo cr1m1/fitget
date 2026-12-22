@@ -5,7 +5,7 @@ import { hostContract } from "./host-contract";
 
 type Shim = (options: Record<string, unknown>) => { globals: Record<string, unknown> };
 // eslint-disable-next-line @typescript-eslint/no-implied-eval -- loads the designer's Scriptable stand-in, a classic script
-const createScriptable = new Function(`${readFileSync(new URL("../../designer/shim.js", import.meta.url), "utf8")}; return createScriptable;`)() as Shim;
+const createScriptable = (new Function(`${readFileSync(new URL("../../designer/shim.js", import.meta.url), "utf8")}; return createScriptable;`) as () => Shim)();
 
 hostContract("the fake host", ({ respond }) => {
   const host = fakeHost({ respond });
