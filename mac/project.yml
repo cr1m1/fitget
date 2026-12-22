@@ -34,13 +34,20 @@ targets:
         LSApplicationCategoryType: public.app-category.healthcare-fitness
         NSHumanReadableCopyright: MIT license
         FitgetAppGroup: "$(FITGET_APP_GROUP)"
-        FitgetKeychainGroup: "$(AppIdentifierPrefix)app.fitget.shared"
     entitlements:
       path: App/fitget.entitlements
       properties:
         # Not sandboxed: the app writes to Scriptable's iCloud folder, which a sandboxed app can't reach.
         com.apple.security.application-groups: ["$(FITGET_APP_GROUP)"]
-        keychain-access-groups: ["$(AppIdentifierPrefix)app.fitget.shared"]
+    postBuildScripts:
+      # macOS ignores widgets whose app runs from Xcode's build folder, so a signed build also goes to ~/Applications.
+      - name: Install in ~/Applications
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$CODE_SIGNING_ALLOWED" != "NO" ] && [ "$CONFIGURATION" = "Debug" ]; then
+            mkdir -p "$HOME/Applications"
+            ditto "$BUILT_PRODUCTS_DIR/$FULL_PRODUCT_NAME" "$HOME/Applications/$FULL_PRODUCT_NAME"
+          fi
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.fitget
@@ -60,14 +67,12 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
         FitgetAppGroup: "$(FITGET_APP_GROUP)"
-        FitgetKeychainGroup: "$(AppIdentifierPrefix)app.fitget.shared"
     entitlements:
       path: Widget/FitgetWidget.entitlements
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
         com.apple.security.application-groups: ["$(FITGET_APP_GROUP)"]
-        keychain-access-groups: ["$(AppIdentifierPrefix)app.fitget.shared"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.fitget.widget
