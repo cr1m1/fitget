@@ -1,5 +1,5 @@
 // Run after changing src/:  npm run build
-// 1. fitget.js: src/fitget.ts as one Scriptable script.
+// 1. fitget.js: src/main.ts as one Scriptable script.
 // 2. fitget.min.js: the same script on one line, for pasting into Scriptable, which can lose line breaks.
 // 3. designer/engine.js: that one line wrapped in a function, so the designer runs exactly what the phone runs.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -13,9 +13,9 @@ const HEADER = `// Variables used by Scriptable.
 // icon-color: deep-purple; icon-glyph: heartbeat;
 
 // fitget: widgets built from your Google Health data. https://github.com/cr1m1/fitget
-// Built from src/fitget.ts by npm run build. Change that file instead.`;
+// Built from src/ by npm run build. Change that file instead.`;
 await build({
-  entryPoints: [at("../src/fitget.ts").pathname],
+  entryPoints: [at("../src/main.ts").pathname],
   outfile: at("../fitget.js").pathname,
   bundle: true,
   format: "esm", // keeps the top-level await Scriptable runs

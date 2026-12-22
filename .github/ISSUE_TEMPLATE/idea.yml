@@ -1,0 +1,9 @@
+name: Idea for a block or feature
+description: Something fitget could show or do.
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like, and why?
+    validations:
+      required: true

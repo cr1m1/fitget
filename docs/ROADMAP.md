@@ -89,8 +89,9 @@ Formal verification is out of scope. fitget has no protocol complex enough to ne
    - **Sizes:** Mac widget sizes depend on the display. On the test Mac they were 164 × 164, 344 × 164, and 344 × 344, not the sizes Apple publishes. The widget must pass WidgetKit's `displaySize` to the engine, and the preview must read sizes from the system.
    - **Sandbox:** other processes, the Terminal included, cannot read the App Group container. The sign-in login has to reach the app through the app itself.
 3. **Engine port to TypeScript.** The existing tests must pass unchanged, and the host contract comes in here.
-   - **Done:** the engine is `src/fitget.ts` in strict TypeScript, and esbuild builds `fitget.js` from it. `src/scriptable.d.ts` types the part of Scriptable the engine uses. The 62 tests run in Vitest against both builds. The old and new engines drew the same 4,854 widgets: every block, size, option and theme, with a year of data, one day, and none.
-   - **Next:** split `src/fitget.ts` into modules, put the host contract in front of the network, storage, secrets and the clock, and add the lint rules and dependency boundaries.
+   - **Done:** the engine was ported to strict TypeScript, and esbuild builds `fitget.js` from it. `src/scriptable.d.ts` types the part of Scriptable the engine uses. The 62 tests run in Vitest against both builds. The old and new engines drew the same 4,854 widgets: every block, size, option and theme, with a year of data, one day, and none.
+   - **Done:** the engine is split into modules under `src/engine/`, with Scriptable code in `src/scriptable/`. The engine reaches the network, storage, secrets and the clock only through the host contract in `src/engine/host.ts`. The split drew the same 38,544 widgets as before, with every theme as well.
+   - **Done:** ESLint runs `typescript-eslint`'s strict type-checked rules and three fitget rules: `host-only`, `boundaries` and `no-export-let`. TypeScript also checks unguarded index access. The host contract runs as a test suite against the fake host and the Scriptable adapter. fast-check property tests cover the grid rules, design packing, dates and formatting.
 4. **Web designer port to React:** guided sign-in setup and the preview scenes.
 5. **Mac app:** the native designer, the widget, and the cache.
 6. **v1:** CI on every layer, docs, and screenshots.
