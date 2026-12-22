@@ -123,14 +123,15 @@ public struct Geometry: Decodable, Sendable, Equatable {
 
     /// The rectangle of an area of cells, in widget points.
     public func rect(x: Int, y: Int, w: Int, h: Int) -> CGRect {
-        CGRect(x: padding + Double(x) * (cell.width + gap), y: padding + Double(y) * (cell.height + gap),
-               width: Double(w) * cell.width + Double(w - 1) * gap, height: Double(h) * cell.height + Double(h - 1) * gap)
+        let width = Double(cell.width), height = Double(cell.height)
+        return CGRect(x: padding + Double(x) * (width + gap), y: padding + Double(y) * (height + gap),
+                      width: Double(w) * width + Double(w - 1) * gap, height: Double(h) * height + Double(h - 1) * gap)
     }
 
     /// The cell under a point, kept inside the grid.
     public func cell(at point: CGPoint) -> (x: Int, y: Int) {
-        let x = Int(((point.x - padding) / (cell.width + gap)).rounded(.down))
-        let y = Int(((point.y - padding) / (cell.height + gap)).rounded(.down))
+        let x = Int(((Double(point.x) - padding) / (Double(cell.width) + gap)).rounded(.down))
+        let y = Int(((Double(point.y) - padding) / (Double(cell.height) + gap)).rounded(.down))
         return (min(max(x, 0), cols - 1), min(max(y, 0), rows - 1))
     }
 }

@@ -77,9 +77,9 @@ public final class Engine: @unchecked Sendable {
                 }
             }
         }
-        let read: @convention(block) (String) -> Any = { host.read($0) ?? NSNull() }
+        let read: @convention(block) (String) -> Any = { orNull(host.read($0)) }
         let write: @convention(block) (String, String) -> Void = { host.write($0, $1) }
-        let secret: @convention(block) (String) -> Any = { host.secret($0) ?? NSNull() }
+        let secret: @convention(block) (String) -> Any = { orNull(host.secret($0)) }
         let setSecret: @convention(block) (String, String) -> Void = { host.setSecret($0, $1) }
         let now: @convention(block) () -> Double = { host.now() }
         // Each block is cast where its type is concrete: JavaScriptCore turns Objective-C blocks into functions.
