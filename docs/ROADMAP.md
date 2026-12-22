@@ -102,7 +102,7 @@ Formal verification is out of scope. fitget has no protocol complex enough to ne
    - **The login stays in the App Group.** A free Apple ID can sign a team-prefixed App Group, but not a shared keychain group. The spike found that macOS opens the App Group folder only to the app and its widget, so the login lives there.
    - **Checks.** CI on macOS runs SwiftLint in strict mode, the XCTest suite and an unsigned `xcodebuild`. The tests run the host contract against a fake host and the real one, draw every preset and block in JavaScriptCore, check each SF Symbol exists, and render with SwiftUI. A lint rule flags web APIs that JavaScriptCore lacks.
 6. **v1: CI on every layer, docs and screenshots.** Every push runs, in pyramid order:
-   - **Constraints:** ESLint with type-aware and fitget rules, `tsc` for the engine, the web designer and the tests, SwiftLint in strict mode, Swift warnings as errors, the size budget, built files matching their source, `npm audit`, actionlint, a gitleaks secret scan and CodeQL.
+   - **Constraints:** ESLint with type-aware and fitget rules, `tsc` for the engine, the web designer and the tests, SwiftLint in strict mode, Swift warnings as errors, the size budget, built files matching their source, `npm audit`, actionlint and a gitleaks secret scan.
    - **Verification:** Vitest (the script end to end, the host contract, property tests, the editing rules, the Mac bridge, the lint rules), Playwright against the real server with preview pictures attached, XCTest in JavaScriptCore on macOS, and unsigned builds of the Mac app and widget.
    - **Prose:** README, `mac/README.md`, CONTRIBUTING and a short AGENTS.md.
 
