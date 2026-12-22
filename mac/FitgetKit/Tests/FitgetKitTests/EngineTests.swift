@@ -1,4 +1,5 @@
 import AppKit
+import Metal
 @testable import FitgetKit
 import SwiftUI
 import XCTest
@@ -97,11 +98,13 @@ final class EngineTests: XCTestCase {
 
     func testTheBundledScriptIsTheOneLineBuild() throws {
         let script = try Engine.phoneScript()
-        XCTAssertTrue(script.hasPrefix("// Variables used by Scriptable."))
-        XCTAssertLessThan(script.split(separator: "\n").count, 10)
+        XCTAssertEqual(script.split(separator: "\n").count, 1, "one line, so a paste can't break it")
+        XCTAssertTrue(script.contains("fitgetHost"))
     }
 
     @MainActor func testTreesRenderWithSwiftUI() throws {
+        // ImageRenderer needs a GPU, which CI's virtual Macs lack.
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("No Metal device") }
         let node = try engine.draw(medium, frame: CGSize(width: 344, height: 164))
         for look in Look.allCases {
             let renderer = ImageRenderer(content: WidgetPreview(node: node, look: look, size: CGSize(width: 344, height: 164)))

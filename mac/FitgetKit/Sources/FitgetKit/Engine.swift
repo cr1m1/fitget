@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import JavaScriptCore
+@preconcurrency import JavaScriptCore
 
 /// nil as JavaScript's null.
 func orNull(_ text: String?) -> Any { text.map { $0 as Any } ?? NSNull() }
