@@ -1,0 +1,21 @@
+{
+  "name": "fitget",
+  "version": "0.1.0",
+  "description": "iPhone Home Screen widgets for your Google Health data, built with Scriptable and designed on your Mac.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "start": "node setup.mjs",
+    "build": "node designer/build.mjs",
+    "test": "node --test test/fitget.test.mjs && FITGET=min node --test test/fitget.test.mjs",
+    "preview": "node test/preview.mjs",
+    "size": "node -e \"const n=require('fs').statSync('fitget.min.js').size; if (n > 80000) { console.error('fitget.min.js is ' + n + ' bytes, over the 80000 byte budget. Make the script smaller before adding more.'); process.exit(1) } console.log('fitget.min.js: ' + n + ' bytes')\""
+  },
+  "devDependencies": {
+    "terser": "5.36.0"
+  }
+}

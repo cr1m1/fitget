@@ -1,0 +1,92 @@
+# Roadmap
+
+fitget today draws Google Health data in iPhone Home Screen widgets through Scriptable. The next version adds a native macOS app that designs widgets for both the Mac and the iPhone, and puts real WidgetKit widgets on the Mac desktop.
+
+This page records the decisions behind that plan. Each one says what we chose and why.
+
+## Where it is going
+
+```
+            shared:  engine (TypeScript)  +  block catalog and design rules
+                         │                              │
+        ┌────────────────┴──────────┐     ┌─────────────┴────────────────┐
+        │ Mac app (Swift)           │     │ Web path (Node, any OS)      │
+        │ native SwiftUI designer   │     │ React designer in a browser  │
+        │ WidgetKit widgets         │     │ iPhone widgets only          │
+        │ engine in JavaScriptCore  │     │ no Xcode needed              │
+        └───────────────────────────┘     └──────────────────────────────┘
+                         │                              │
+                         └──────────► iCloud ◄──────────┘
+                                        │
+                                   Scriptable on iPhone
+```
+
+## Decisions
+
+### Platforms
+
+- **Mac widgets are native WidgetKit widgets.** You place them on the desktop or in Notification Center. Health data changes slowly, so WidgetKit's refresh budget is enough.
+- **The Mac app does everything:** Google sign-in, designing, Mac widgets, and sending designs to the iPhone.
+- **The web path stays for people without a Mac or without Xcode.** It covers iPhone widgets only. Its UI follows the Mac app's overall look, but it is not a copy.
+- **No Electron.** It cannot build WidgetKit widgets, so Mac users would still need Xcode, and the browser already covers everyone else.
+- **macOS 14 Sonoma is the minimum.** It is the first version with desktop widgets. Newer looks are added behind availability checks.
+- **No paid Apple account is needed.** People build the app from source with a free Apple ID.
+
+### One engine
+
+- **One TypeScript engine runs everywhere:** in Scriptable, in JavaScriptCore inside the Mac widget, and in the web designer. A new block or a data fix lands on every platform at once.
+- **The engine has no runtime dependencies.** Scriptable takes one pasted file, and widget extensions have tight memory limits. esbuild bundles it, Vitest tests it, and `tsc` checks it in strict mode.
+- **Hosts plug in through one typed contract:** network, storage, secrets, and the clock. There is one adapter per host and a fake for tests. The same contract tests run against every adapter, Swift included.
+- **The engine owns the design rules.** It holds the block catalog: sizes, options, and option types. It decides whether a layout is valid. Both designers build their forms from the catalog and ask the engine about layouts. Adding a block needs no designer code.
+
+### Data on the Mac
+
+- **The widget fetches its own data.** It does not depend on a background app.
+- **A shared cache backs the widget up.** It lives in the App Group container, so the widget can still draw the last data when a fetch is slow or fails.
+
+### Designs
+
+- **There is one design library for the Mac and the iPhone.** The grid is relative, so one design fits both. The extra large size exists only on the Mac. If the two platforms turn out to need different designs, we split the library.
+- **Designs made on the phone stay on the phone.** They do not sync back to the Mac. Two-way sync would bring conflicts, and the Mac and web designers cover editing.
+- **The preview shows real sizes in context.**
+  - A picker chooses the device: iPhone mini, standard, Plus or Pro Max, or Mac.
+  - Each device draws its exact widget point sizes in a simple Home Screen or desktop scene, in light, dark, and tinted modes.
+  - The Mac preview uses the same renderer as the Mac widget.
+
+### Google sign-in
+
+- **Each person uses their own Google Cloud client.** The app guides them through each console step and validates the client file right away.
+- **Later, maybe a shared, Google-verified client.** It would make sign-in one click, but it needs Google's app verification first.
+
+### Quality
+
+We follow Lauren Tan's inverted pyramid. Most of the weight sits in deterministic checks, a smaller layer in verification, and very little in prose.
+
+1. **Constraints:**
+   - Strict types.
+   - Dependency boundaries checked in CI: the engine imports no host code, and only adapters touch the network, storage, or the clock.
+   - Custom ESLint and SwiftLint rules whose messages explain the real fix.
+   - Property tests for the grid rules.
+   - Contract tests for every host.
+   - A size budget for the Scriptable script.
+2. **Verification:**
+   - Every pull request carries rendered block previews.
+   - Playwright drives the web designer and XCUITest drives the Mac designer.
+   - Command-line drivers that people and agents can both run.
+   - A feature map that names each part of the UI.
+3. **Prose:** a short AGENTS.md and CONTRIBUTING. We will decide on maintainer rules later.
+
+Formal verification is out of scope. fitget has no protocol complex enough to need it.
+
+## Order of work
+
+1. **v0.1:** publish the Scriptable and web version as it works today.
+2. **Spike:** a throwaway Mac app proves two things before anything else is built.
+   - A widget built with a free Apple ID installs, shows in the widget gallery, and does not expire.
+   - The current engine runs in JavaScriptCore inside a widget extension and draws one block from a real Google fetch.
+3. **Engine port to TypeScript.** The existing tests must pass unchanged, and the host contract comes in here.
+4. **Web designer port to React:** guided sign-in setup and the preview scenes.
+5. **Mac app:** the native designer, the widget, and the cache.
+6. **v1:** CI on every layer, docs, and screenshots.
+
+If the spike shows that free signing cannot run Mac widgets, the architecture stays. Only the install instructions change: Mac widgets would then need a paid Apple account or a self-signed build.

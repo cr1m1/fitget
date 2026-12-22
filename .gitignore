@@ -1,0 +1,5 @@
+client_secret*.json
+
+node_modules/
+test/previews/
+.DS_Store

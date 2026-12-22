@@ -1,0 +1,99 @@
+# fitget
+
+iPhone Home Screen widgets for your Google Health data. You build each widget from blocks in a designer on your Mac, and the designer sends it to your iPhone through iCloud. On the phone, the widgets run in [Scriptable](https://scriptable.app).
+
+![Eight sample fitget widgets: recovery, sleep, an overview table, food, activity, correlations, a clear theme, and a mixed layout](docs/preview.png)
+
+The preview uses made-up data.
+
+## What you need
+
+- A Mac with [Node.js](https://nodejs.org) 20.11 or newer.
+- An iPhone with [Scriptable](https://apps.apple.com/app/scriptable/id1405459188) installed.
+- iCloud Drive turned on for Scriptable on both the Mac and the iPhone. Without it, fitget falls back to QR codes.
+- A Google account with data in Google Health, for example from a Fitbit or a Pixel Watch.
+
+## Set up
+
+### Create a Google OAuth client
+
+fitget reads your data with your own Google Cloud project, so no one else's server sees it.
+
+1. In the [Google Cloud console](https://console.cloud.google.com), create a project.
+2. Enable the **Google Health API** for the project.
+3. Open **Google Auth Platform**. Set up the consent screen with the **External** audience, and add your Google account as a test user.
+4. Add these scopes under **Data access**:
+	- `https://www.googleapis.com/auth/googlehealth.sleep.readonly`
+	- `https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly`
+	- `https://www.googleapis.com/auth/googlehealth.nutrition.readonly`
+	- `https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly`
+5. Under **Clients**, create a client with the type **Desktop app**.
+6. Download the client's JSON file and save it in this folder. Keep its name, which starts with `client_secret`. Git ignores the file.
+
+### Install and sign in
+
+1. Install the dependencies and start fitget:
+	```bash
+	npm install
+	npm start
+	```
+	fitget copies `fitget.js` into Scriptable's iCloud folder and opens the designer at `http://127.0.0.1:5199`. Keep the command running while you design.
+2. In the designer, select **Sign in with Google** and allow all four permissions.
+3. On your iPhone, open Scriptable and run **fitget** once. It moves your login into the iPhone's Keychain.
+
+### Add a widget
+
+1. In the designer, pick a size, add blocks, and select **Send to iPhone**.
+2. On your iPhone, touch and hold the Home Screen and tap **Edit**, then **Add Widget**.
+3. Choose **Scriptable** at the size you designed, and tap **Add Widget**.
+4. Touch and hold the new widget, choose **Edit Widget**, and set **Script** to `fitget`.
+
+The widget shows your newest design of its size. To pick one design by name, type that name in **Parameter**.
+
+When you send a change, the widget redraws the next time iOS refreshes it. To redraw it at once, touch and hold the widget, choose **Edit Widget**, and tap outside it.
+
+Lock Screen widgets don't use designs. A fitget widget on the Lock Screen always shows sleep, HRV, and food.
+
+## How it works
+
+`npm start` runs [`setup.mjs`](setup.mjs), a small server on `127.0.0.1` that serves the designer and writes into Scriptable's iCloud folder:
+
+| File | Written by | Purpose |
+| --- | --- | --- |
+| `fitget.js` | `npm start` and every send | The script itself, a one-line build of [`fitget.js`](fitget.js) |
+| `fitget/designs.json` | **Send to iPhone** | Every design you sent |
+| `fitget/login.json` | **Sign in with Google** | Your Google login. fitget moves it into the iPhone's Keychain on its next run and deletes the file. |
+
+On the iPhone, fitget keeps a history of each data type in Scriptable's local folder. After the first sync, it asks Google only for the days since the last one.
+
+The designer runs the same `fitget.js` that the phone runs, on a stand-in for Scriptable in [`designer/shim.js`](designer/shim.js). What you see in the designer is what the widget draws.
+
+### Privacy
+
+- Your health data goes from Google to your iPhone only. The designer shows made-up data, unless you choose **Use my data** and paste your own. Pasted data stays in that browser tab.
+- Your login spends a short time in your iCloud Drive, then lives in the iPhone's Keychain.
+- The server listens on `127.0.0.1` only, and accepts designs only from its own page.
+
+## Troubleshooting
+
+- **The widget asks you to sign in again after a week.** Google lets logins of apps in the **Testing** state last 7 days. Sign in again from the designer, or publish your app in **Google Auth Platform**.
+- **The widget says "Can't reach Google Health".** The iPhone was offline, or Google refused the request. The widget shows your saved history until the next refresh works.
+- **There is no Scriptable iCloud folder on your Mac.** fitget copies the script to your clipboard instead, and the designer shows a QR code for each design.
+
+## Develop
+
+- `npm test` runs the tests against `fitget.js` and against its one-line build.
+- `npm run build` writes `fitget.min.js` and `designer/engine.js`. Run it after every change to `fitget.js`.
+- `npm run preview` draws every block with SwiftUI into `test/previews/`. It needs Xcode's command-line tools.
+- `npm run size` checks that `fitget.min.js` stays under its 80 KB budget.
+
+The [roadmap](docs/ROADMAP.md) describes what comes next: a native macOS app with desktop widgets.
+
+## License
+
+[MIT](LICENSE)
+
+The designer includes two libraries under their own licenses:
+
+- [`designer/qrcode.js`](designer/qrcode.js) is [QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase, under the MIT license.
+- [`designer/icons.js`](designer/icons.js) holds icons from [Lucide](https://lucide.dev) 0.460.0, under the ISC license.
