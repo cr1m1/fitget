@@ -103,8 +103,8 @@ final class EngineTests: XCTestCase {
     }
 
     @MainActor func testTreesRenderWithSwiftUI() throws {
-        // ImageRenderer needs a GPU, which CI's virtual Macs lack.
-        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("No Metal device") }
+        // ImageRenderer needs a working GPU. CI's virtual Macs report one that crashes on first use, so CI sets FITGET_NO_GPU.
+        guard ProcessInfo.processInfo.environment["FITGET_NO_GPU"] == nil, MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("No usable GPU") }
         let node = try engine.draw(medium, frame: CGSize(width: 344, height: 164))
         for look in Look.allCases {
             let renderer = ImageRenderer(content: WidgetPreview(node: node, look: look, size: CGSize(width: 344, height: 164)))
