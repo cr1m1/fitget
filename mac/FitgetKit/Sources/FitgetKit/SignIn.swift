@@ -22,7 +22,10 @@ public enum SignIn {
         let verifier = random(), state = random()
         let redirect = "http://127.0.0.1:\(port)/"
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
-        var parts = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = "accounts.google.com"
+        parts.path = "/o/oauth2/v2/auth"
         parts.queryItems = [
             .init(name: "client_id", value: client.clientId), .init(name: "redirect_uri", value: redirect),
             .init(name: "response_type", value: "code"), .init(name: "scope", value: scopes.joined(separator: " ")),
@@ -31,7 +34,8 @@ public enum SignIn {
             .init(name: "state", value: state),
             .init(name: "code_challenge", value: challenge), .init(name: "code_challenge_method", value: "S256"),
         ]
-        return Request(url: parts.url!, redirect: redirect, verifier: verifier, state: state)
+        // Every part above is fixed or percent-encoded by URLComponents, so the address always forms.
+        return Request(url: parts.url ?? URL(fileURLWithPath: "/"), redirect: redirect, verifier: verifier, state: state)
     }
 
     public enum Failure: LocalizedError, Equatable {
@@ -92,7 +96,7 @@ public enum SignIn {
                 listener.newConnectionHandler = { [self] connection in
                     connection.start(queue: .global())
                     connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, _, error in
-                        let head = String(decoding: data ?? Data(), as: UTF8.self).split(separator: "\r\n").first ?? ""
+                        let head = (data ?? Data()).text.split(separator: "\r\n").first ?? ""
                         let parts = head.split(separator: " ")
                         guard parts.count > 1, parts[0] == "GET", parts[1].contains("state="), once.claim() else { return connection.cancel() }
                         let target = String(parts[1])
@@ -116,6 +120,9 @@ final class Once: @unchecked Sendable {
 }
 
 extension Data {
+    /// The bytes as UTF-8 text, or empty when they aren't text.
+    public var text: String { String(bytes: self, encoding: .utf8) ?? "" }
+
     var base64URL: String {
         base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }

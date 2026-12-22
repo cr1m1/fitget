@@ -8,7 +8,6 @@ struct DesignerView: View {
     @State private var showSend = false
 
     var body: some View {
-        @Bindable var designer = designer
         NavigationSplitView {
             LibraryView().navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 380)
         } detail: {

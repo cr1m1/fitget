@@ -37,7 +37,7 @@ public struct NodeView: View {
         case "text": text
         case "image" where node.drawing != nil: canvas
         case "image":
-            Image(systemName: node.symbol ?? "questionmark").resizable().aspectRatio(contentMode: .fit).fontWeight(.semibold)
+            Image(systemName: node.symbol ?? "questionmark").resizable().scaledToFit().fontWeight(.semibold)
                 .frame(width: node.imageSize?.width, height: node.imageSize?.height)
                 .foregroundStyle(node.tintColor?.color(look) ?? .primary)
         case "spacer":

@@ -1,3 +1,4 @@
+import AppKit
 import CoreImage.CIFilterBuiltins
 import FitgetKit
 import SwiftUI
@@ -12,8 +13,7 @@ struct SendView: View {
         VStack(spacing: 16) {
             Text("Send to iPhone").font(.title2.weight(.semibold))
             if designer.library.phone.exists {
-                Text(sent ? "Sent. iCloud brings it to Scriptable in about a minute. On your iPhone, add a \(designer.design.size.rawValue) Scriptable widget, choose Edit Widget, set Script to fitget and type \(designer.design.name) as the Parameter."
-                     : "fitget puts the design and the latest script in Scriptable's iCloud folder\(designer.signedIn ? ", with your login the first time" : "").")
+                Text(sent ? sentNote : "fitget puts the design and the latest script in Scriptable's iCloud folder\(designer.signedIn ? ", with your login the first time" : "").")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
                 HStack {
                     Button(sent ? "Done" : "Cancel") { dismiss() }
@@ -31,6 +31,11 @@ struct SendView: View {
         }
         .padding(24)
         .frame(width: 420)
+    }
+
+    var sentNote: String {
+        "Sent. iCloud brings it to Scriptable in about a minute. On your iPhone, add a \(designer.design.size.rawValue) Scriptable widget, "
+            + "choose Edit Widget, set Script to fitget and type \(designer.design.name) as the Parameter."
     }
 
     /// CoreImage draws the code on this Mac, so the design never goes to a web service.

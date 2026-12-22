@@ -5,10 +5,14 @@ import XCTest
 
 /// fitget.js in JavaScriptCore, through the bridge, as the app and the widget use it.
 final class EngineTests: XCTestCase {
-    var engine: Engine!
-
-    override func setUpWithError() throws {
-        engine = try Engine(host: FakeHost())
+    private var made: Engine?
+    var engine: Engine {
+        get throws {
+            if let made { return made }
+            let engine = try Engine(host: FakeHost())
+            made = engine
+            return engine
+        }
     }
 
     let medium = Design(name: "Test", size: .medium, items: [Item(block: "number", x: 0, y: 0, w: 1, h: 1, options: ["metric": .text("steps")])])
@@ -25,7 +29,7 @@ final class EngineTests: XCTestCase {
     func testEveryPresetDrawsAtTheMacSizesWithRealSymbols() throws {
         let frames: [SizeName: CGSize] = [.small: CGSize(width: 164, height: 164), .medium: CGSize(width: 344, height: 164), .large: CGSize(width: 344, height: 344)]
         for preset in try engine.catalog().presets {
-            let node = try engine.draw(preset, frame: frames[preset.size]!)
+            let node = try engine.draw(preset, frame: frames[preset.size] ?? .zero)
             XCTAssertEqual(node.type, "widget")
             XCTAssertFalse(node.texts.isEmpty, preset.name)
             for symbol in node.symbols { XCTAssertNotNil(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), "\(preset.name): \(symbol)") }
@@ -35,7 +39,7 @@ final class EngineTests: XCTestCase {
     func testEveryBlockDrawsOnItsOwn() throws {
         let catalog = try engine.catalog()
         for id in catalog.order {
-            let size = catalog.blocks[id]!.sizes[0]
+            let size = try XCTUnwrap(catalog.blocks[id]?.sizes.first)
             let (node, extent) = try engine.drawBlock(Item(block: id, x: 0, y: 0, w: size[0], h: size[1]))
             XCTAssertGreaterThan(extent.width, 0, id)
             XCTAssertFalse(node.children?.isEmpty ?? true, id)
@@ -57,7 +61,7 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(info.fields.first?.text, "steps")
         let geometry = try engine.geometry(.medium, frame: CGSize(width: 344, height: 164))
         XCTAssertEqual(geometry.cols, 4)
-        XCTAssertEqual(geometry.rect(x: 3, y: 1, w: 1, h: 1).maxX, 344 - geometry.padding, accuracy: 0.001)
+        XCTAssertEqual(Double(geometry.rect(x: 3, y: 1, w: 1, h: 1).maxX), 344 - geometry.padding, accuracy: 0.001)
         XCTAssertEqual(geometry.cell(at: CGPoint(x: 340, y: 160)).x, 3)
     }
 

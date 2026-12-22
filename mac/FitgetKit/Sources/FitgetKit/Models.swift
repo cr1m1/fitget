@@ -28,7 +28,8 @@ public enum OptionValue: Codable, Hashable, Sendable {
     public var text: String {
         switch self {
         case .text(let text): text
-        case .number(let number): number.rounded() == number ? String(Int(number)) : String(number)
+        case .number(let number):
+            if number.rounded() == number { String(Int(number)) } else { String(number) }
         }
     }
 }
@@ -77,8 +78,8 @@ public struct Catalog: Decodable, Sendable {
         public var plain: Bool?
     }
     public struct Metric: Decodable, Sendable {
-        public var name: String, unit: String, icon: String, hue: String
-        public var short: String?
+        public var name: String
+        public var unit, icon, hue, short: String?
         public var goal: Double?
     }
     public struct Theme: Decodable, Sendable {

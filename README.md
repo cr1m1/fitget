@@ -7,6 +7,8 @@ There are two ways to design:
 - **The Mac app** in [`mac/`](mac) does everything: Google sign-in, designing, native desktop widgets, and sending designs to the iPhone. You build it with Xcode and a free Apple ID. See [mac/README.md](mac/README.md).
 - **The web designer** needs only Node.js and makes iPhone widgets. The rest of this page sets it up.
 
+![The web designer: ready-made designs on the left, a large widget previewed at iPhone size in the middle, and theme choices on the right](docs/designer.png)
+
 ![Eight sample fitget widgets: recovery, sleep, an overview table, food, activity, correlations, a clear theme, and a mixed layout](docs/preview.png)
 
 The preview uses made-up data.
