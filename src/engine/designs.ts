@@ -59,9 +59,10 @@ export function widgetSize(size: SizeName): [number, number] {
 }
 
 /** Points covered by an area of grid cells, with the gaps inside it. */
-export function areaSize(size: SizeName, { w, h }: Pick<Area, "w" | "h">) {
+/** `frame` is the widget's size in points. Hosts that know it, such as WidgetKit's displaySize, pass it in. */
+export function areaSize(size: SizeName, { w, h }: Pick<Area, "w" | "h">, frame: [number, number] = widgetSize(size)) {
   const { cols, rows } = SIZES[size];
-  const [width, height] = widgetSize(size);
+  const [width, height] = frame;
   const cell = (length: number, count: number) => (length - 2 * PADDING - (count - 1) * GAP) / count;
   return new Size(w * cell(width, cols) + (w - 1) * GAP, h * cell(height, rows) + (h - 1) * GAP);
 }
@@ -85,7 +86,7 @@ export function split(items: Item[], area: Area): Cut {
   throw new Error("Blocks in this design interlock. Move one of them.");
 }
 
-export function drawDesign(design: Design, d: HealthData) {
+export function drawDesign(design: Design, d: HealthData, frame: [number, number] = widgetSize(design.size)) {
   const theme = THEMES[design.theme] ?? AUTO_THEME;
   setMode(theme.mode);
   const widget = new ListWidget();
@@ -102,7 +103,7 @@ export function drawDesign(design: Design, d: HealthData) {
 
   const place = (parent: WidgetContainer, node: Cut) => {
     const box = parent.addStack();
-    box.size = areaSize(design.size, node.area);
+    box.size = areaSize(design.size, node.area, frame);
     if (node.item) { drawBlock(box, node.item, d); return; }
     if (!node.parts) return;
     if (node.axis === "rows") box.layoutVertically();

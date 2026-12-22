@@ -92,7 +92,10 @@ Formal verification is out of scope. fitget has no protocol complex enough to ne
    - **Done:** the engine was ported to strict TypeScript, and esbuild builds `fitget.js` from it. `src/scriptable.d.ts` types the part of Scriptable the engine uses. The 62 tests run in Vitest against both builds. The old and new engines drew the same 4,854 widgets: every block, size, option and theme, with a year of data, one day, and none.
    - **Done:** the engine is split into modules under `src/engine/`, with Scriptable code in `src/scriptable/`. The engine reaches the network, storage, secrets and the clock only through the host contract in `src/engine/host.ts`. The split drew the same 38,544 widgets as before, with every theme as well.
    - **Done:** ESLint runs `typescript-eslint`'s strict type-checked rules and three fitget rules: `host-only`, `boundaries` and `no-export-let`. TypeScript also checks unguarded index access. The host contract runs as a test suite against the fake host and the Scriptable adapter. fast-check property tests cover the grid rules, design packing, dates and formatting.
-4. **Web designer port to React:** guided sign-in setup and the preview scenes.
+4. **Web designer port to React, done.** The designer in `web/` is React and Vite in strict TypeScript, and draws with `src/engine` directly through its own small host. It keeps every feature of the old designer and adds:
+   - **Guided sign-in setup.** Without a client file, the designer walks through each Google Cloud step and checks the dropped file at once. A Web application client, a missing secret or a wrong file each get a sentence that says what to do.
+   - **Preview scenes.** A picker shows iPhone mini, iPhone, Plus, Pro Max and Mac at their exact widget sizes, in light, dark and tinted appearance. The engine takes a widget frame, so the Mac widget can pass WidgetKit's `displaySize`.
+   - **Tests.** Unit tests cover the editing rules in `web/src/editor.ts` and the client check. Playwright drives the designer against the real server, and CI attaches a picture of every block and design to each run.
 5. **Mac app:** the native designer, the widget, and the cache.
 6. **v1:** CI on every layer, docs, and screenshots.
 

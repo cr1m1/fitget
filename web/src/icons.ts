@@ -1,5 +1,5 @@
 // Lucide 0.460.0 icons (ISC license, lucide.dev) standing in for the Apple symbols the phone draws.
-const ICONS = {
+export const ICONS: Partial<Record<string, string>> = {
   "metronome.fill": `<line x1="10" x2="14" y1="2" y2="2" /> <line x1="12" x2="15" y1="14" y2="11" /> <circle cx="12" cy="14" r="8" />`,
   "arrow.clockwise": `<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" />`,
   "arrow.up.arrow.down": `<path d="m21 16-4 4-4-4" /> <path d="M17 20V4" /> <path d="m3 8 4-4 4 4" /> <path d="M7 4v16" />`,

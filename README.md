@@ -28,7 +28,9 @@ fitget reads your data with your own Google Cloud project, so no one else's serv
 	- `https://www.googleapis.com/auth/googlehealth.nutrition.readonly`
 	- `https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly`
 5. Under **Clients**, create a client with the type **Desktop app**.
-6. Download the client's JSON file and save it in this folder. Keep its name, which starts with `client_secret`. Git ignores the file.
+6. Download the client's JSON file. Drop it on the designer's **Set up Google sign-in** window, which checks it at once and saves it in this folder. You can also save it here yourself; keep its name, which starts with `client_secret`. Git ignores the file.
+
+The designer walks you through the same steps, with links to each console page, the first time you start it.
 
 ### Install and sign in
 
@@ -37,7 +39,7 @@ fitget reads your data with your own Google Cloud project, so no one else's serv
 	npm install
 	npm start
 	```
-	fitget copies `fitget.js` into Scriptable's iCloud folder and opens the designer at `http://127.0.0.1:5199`. Keep the command running while you design.
+	fitget builds the designer, copies `fitget.js` into Scriptable's iCloud folder and opens the designer at `http://127.0.0.1:5199`. Keep the command running while you design.
 2. In the designer, select **Sign in with Google** and allow all four permissions.
 3. On your iPhone, open Scriptable and run **fitget** once. It moves your login into the iPhone's Keychain.
 
@@ -66,7 +68,7 @@ Lock Screen widgets don't use designs. A fitget widget on the Lock Screen always
 
 On the iPhone, fitget keeps a history of each data type in Scriptable's local folder. After the first sync, it asks Google only for the days since the last one.
 
-The designer runs the same `fitget.js` that the phone runs, on a stand-in for Scriptable in [`designer/shim.js`](designer/shim.js). What you see in the designer is what the widget draws.
+The designer, in [`web/`](web), draws with the same engine code that the phone runs, on a stand-in for Scriptable's drawing API in [`designer/shim.js`](designer/shim.js). What you see in the designer is what the widget draws. Its preview shows each iPhone size and the Mac at their exact widget sizes in points, in light, dark and tinted appearance.
 
 ### Privacy
 
@@ -88,6 +90,7 @@ The engine is strict TypeScript in [`src/`](src):
 - [`src/engine/host.ts`](src/engine/host.ts) is the host contract. The engine reaches the network, storage, secrets and the clock only through it.
 - [`src/scriptable/`](src/scriptable) adapts the contract to Scriptable and runs the phone's menus and widgets.
 - [`src/scriptable.d.ts`](src/scriptable.d.ts) lists the part of Scriptable the code may use.
+- [`web/`](web) is the designer: React and Vite, in strict TypeScript. [`web/src/editor.ts`](web/src/editor.ts) holds its editing rules without any UI.
 
 Commands:
 
@@ -96,6 +99,8 @@ Commands:
 - `npm run typecheck` checks `src/` and the tests with the TypeScript compiler.
 - `npm run build` writes `fitget.js`, `fitget.min.js` and `designer/engine.js` from `src/`. Run it after every change there, and commit what it writes.
 - `npm test` runs the tests with Vitest: the script end to end on a Scriptable stand-in, the host contract against every adapter, property tests for the grid, and tests for the lint rules.
+- `npm run e2e` builds the designer and drives it in Chromium with Playwright, against the real server with a stand-in iCloud folder. It also saves a picture of every block and design in `test-results/previews/`, which CI attaches to each run.
+- `npm run dev` serves the designer with hot reload on port 5198. Keep `npm start` running for its server.
 - `npm run size` checks that `fitget.min.js` stays under its 80 KB budget.
 - `npm run preview` draws every block with SwiftUI into `test/previews/`. It needs Xcode's command-line tools.
 
@@ -105,7 +110,4 @@ The [roadmap](docs/ROADMAP.md) describes what comes next: a native macOS app wit
 
 [MIT](LICENSE)
 
-The designer includes two libraries under their own licenses:
-
-- [`designer/qrcode.js`](designer/qrcode.js) is [QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase, under the MIT license.
-- [`designer/icons.js`](designer/icons.js) holds icons from [Lucide](https://lucide.dev) 0.460.0, under the ISC license.
+The designer includes icons from [Lucide](https://lucide.dev) 0.460.0 in [`web/src/icons.ts`](web/src/icons.ts), under the ISC license. It draws QR codes with [QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase, under the MIT license.

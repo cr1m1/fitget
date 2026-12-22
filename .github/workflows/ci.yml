@@ -28,10 +28,11 @@ jobs:
         run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+      - run: npm run build:web
       - name: Built files match the source
         run: |
-          if ! git diff --exit-code -- fitget.js fitget.min.js designer/engine.js; then
-            echo "::error::fitget.js, fitget.min.js or designer/engine.js is out of date. Run npm run build and commit the result."
+          if ! git diff --exit-code -- fitget.js fitget.min.js; then
+            echo "::error::fitget.js or fitget.min.js is out of date. Run npm run build and commit the result."
             exit 1
           fi
       - run: npm run size
@@ -49,6 +50,32 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+
+  # Verification: the web designer in a real browser against the real server, plus preview pictures.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - name: Attach block and design previews
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: previews
+          path: test-results/previews
+          if-no-files-found: ignore
+      - name: Attach the Playwright report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report
 
   workflows:
     runs-on: ubuntu-latest
