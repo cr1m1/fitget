@@ -93,6 +93,8 @@ jobs:
       - name: Test FitgetKit
         if: ${{ !cancelled() }}
         working-directory: mac/FitgetKit
+        env:
+          FITGET_NO_GPU: "1" # the virtual Mac's Metal device crashes SwiftUI's ImageRenderer
         run: swift test -Xswiftc -warnings-as-errors
       - name: Build the app and its widget
         if: ${{ !cancelled() }}
