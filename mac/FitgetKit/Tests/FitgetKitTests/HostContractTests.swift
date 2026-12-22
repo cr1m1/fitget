@@ -48,7 +48,13 @@ final class FakeHostContract: HostContract {
 final class SystemHostContract: HostContract {
     override func makeHost() throws -> NativeHost {
         let folder = FileManager.default.temporaryDirectory.appending(path: "fitget-contract-\(UUID().uuidString)")
-        // Without an access group the keychain works unsigned, as it does in CI.
-        return SystemHost(folder: folder, keychain: Keychain(service: "fitget-tests", accessGroup: nil))
+        return SystemHost(folder: folder, secrets: .file(folder.appending(path: "secrets.json")))
+    }
+}
+
+final class KeychainHostContract: HostContract {
+    override func makeHost() throws -> NativeHost {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "fitget-contract-\(UUID().uuidString)")
+        return SystemHost(folder: folder, secrets: .keychain(Keychain(service: "fitget-tests")))
     }
 }

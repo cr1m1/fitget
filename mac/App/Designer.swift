@@ -58,15 +58,15 @@ struct Cell: Hashable { var x: Int, y: Int }
     var loading = false
 
     let library = Library()
-    let keychain = Keychain()
+    let secrets = SecretStore.standard
 
     init() {
         do {
-            let engine = try Engine(host: SystemHost(keychain: keychain))
+            let engine = try Engine(host: SystemHost(secrets: secrets))
             self.engine = engine
             catalog = try engine.catalog()
             signedIn = engine.isSignedIn
-            client = keychain.get("fitget.client").flatMap { try? JSONDecoder().decode(GoogleClient.self, from: Data($0.utf8)) }
+            client = secrets.get("fitget.client").flatMap { try? JSONDecoder().decode(GoogleClient.self, from: Data($0.utf8)) }
             if let first = catalog?.presets.first(where: { $0.size == .medium }) { design = first }
         } catch {
             problem = error.localizedDescription
@@ -236,7 +236,7 @@ struct Cell: Hashable { var x: Int, y: Int }
     func useClient(file text: String) throws {
         guard let engine else { return }
         let checked = try engine.checkClient(text)
-        keychain.set("fitget.client", String(decoding: try JSONEncoder().encode(checked), as: UTF8.self))
+        secrets.set("fitget.client", String(decoding: try JSONEncoder().encode(checked), as: UTF8.self))
         client = checked
     }
 

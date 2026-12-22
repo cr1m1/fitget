@@ -22,15 +22,53 @@ public protocol NativeHost: AnyObject, Sendable {
     func now() -> Double
 }
 
-/// The real host: URLSession, files in the shared folder, and the keychain.
+/// Where the login is kept.
+public enum SecretStore: Sendable {
+    /// A file in the App Group container. macOS lets only the app and its widget open that folder (other apps
+    /// and the Terminal are refused, as the spike found), and a free Apple ID can sign an App Group but not a
+    /// shared keychain group. So with a group, this is how the app hands the login to its widget.
+    case file(URL)
+    /// The keychain, for builds without an App Group, such as tests.
+    case keychain(Keychain)
+
+    public static var standard: SecretStore {
+        SharedFolder.group != nil ? .file(SharedFolder.url.appending(path: "secrets.json")) : .keychain(Keychain())
+    }
+
+    private func all(_ url: URL) -> [String: String] {
+        (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))) ?? [:]
+    }
+
+    public func get(_ key: String) -> String? {
+        switch self {
+        case .file(let url): all(url)[key]
+        case .keychain(let keychain): keychain.get(key)
+        }
+    }
+
+    public func set(_ key: String, _ value: String?) {
+        switch self {
+        case .file(let url):
+            var values = all(url)
+            values[key] = value
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? JSONEncoder().encode(values).write(to: url, options: [.atomic, .completeFileProtection])
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        case .keychain(let keychain):
+            if let value { keychain.set(key, value) } else { keychain.remove(key) }
+        }
+    }
+}
+
+/// The real host: URLSession, files in the shared folder, and the login in the secret store.
 public final class SystemHost: NativeHost, @unchecked Sendable {
     let folder: URL
-    let keychain: Keychain
+    let secrets: SecretStore
     let session: URLSession
 
-    public init(folder: URL = SharedFolder.url, keychain: Keychain = Keychain(), session: URLSession = .shared) {
+    public init(folder: URL = SharedFolder.url, secrets: SecretStore = .standard, session: URLSession = .shared) {
         self.folder = folder
-        self.keychain = keychain
+        self.secrets = secrets
         self.session = session
     }
 
@@ -57,28 +95,24 @@ public final class SystemHost: NativeHost, @unchecked Sendable {
         try? Data(text.utf8).write(to: url, options: .atomic)
     }
 
-    public func secret(_ key: String) -> String? { keychain.get(key) }
-    public func setSecret(_ key: String, _ value: String) { keychain.set(key, value) }
+    public func secret(_ key: String) -> String? { secrets.get(key) }
+    public func setSecret(_ key: String, _ value: String) { secrets.set(key, value) }
     public func now() -> Double { (Date().timeIntervalSince1970 * 1000).rounded() }
 
     /// Removes a secret, for signing out and for tests.
-    public func forget(_ key: String) { keychain.remove(key) }
+    public func forget(_ key: String) { secrets.set(key, nil) }
 }
 
-/// Generic passwords in the keychain. The app and its widget share them through an access group.
+/// Generic passwords in this user's login keychain.
 public struct Keychain: Sendable {
     public let service: String
-    public let accessGroup: String?
 
-    public init(service: String = "fitget", accessGroup: String? = SharedFolder.keychainGroup) {
+    public init(service: String = "fitget") {
         self.service = service
-        self.accessGroup = accessGroup
     }
 
     private func query(_ key: String) -> [String: Any] {
-        var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key]
-        if let accessGroup { query[kSecAttrAccessGroup as String] = accessGroup; query[kSecUseDataProtectionKeychain as String] = true }
-        return query
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key]
     }
 
     public func get(_ key: String) -> String? {
@@ -106,8 +140,6 @@ public struct Keychain: Sendable {
 /// The folder the app and the widget share: the App Group container, named in Info.plist as FitgetAppGroup.
 public enum SharedFolder {
     public static var group: String? { (Bundle.main.object(forInfoDictionaryKey: "FitgetAppGroup") as? String).flatMap { $0.isEmpty ? nil : $0 } }
-    /// Keychain items are shared under the same name as the group.
-    public static var keychainGroup: String? { Bundle.main.object(forInfoDictionaryKey: "FitgetKeychainGroup") as? String }
 
     public static var url: URL {
         if let group, let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) { return url }

@@ -1,6 +1,11 @@
 # fitget
 
-iPhone Home Screen widgets for your Google Health data. You build each widget from blocks in a designer on your Mac, and the designer sends it to your iPhone through iCloud. On the phone, the widgets run in [Scriptable](https://scriptable.app).
+Home Screen widgets for your Google Health data, on your iPhone and your Mac. You build each widget from blocks in a designer, and the designer sends it to your iPhone through iCloud. On the phone, the widgets run in [Scriptable](https://scriptable.app).
+
+There are two ways to design:
+
+- **The Mac app** in [`mac/`](mac) does everything: Google sign-in, designing, native desktop widgets, and sending designs to the iPhone. You build it with Xcode and a free Apple ID. See [mac/README.md](mac/README.md).
+- **The web designer** needs only Node.js and makes iPhone widgets. The rest of this page sets it up.
 
 ![Eight sample fitget widgets: recovery, sleep, an overview table, food, activity, correlations, a clear theme, and a mixed layout](docs/preview.png)
 
