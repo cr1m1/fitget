@@ -81,9 +81,13 @@ Formal verification is out of scope. fitget has no protocol complex enough to ne
 ## Order of work
 
 1. **v0.1:** publish the Scriptable and web version as it works today.
-2. **Spike:** a throwaway Mac app proves two things before anything else is built.
-   - A widget built with a free Apple ID installs, shows in the widget gallery, and does not expire.
-   - The current engine runs in JavaScriptCore inside a widget extension and draws one block from a real Google fetch.
+2. **Spike, done on 22 December 2026, passed.** A throwaway Mac app with a widget, built with a free Apple ID on macOS 27.2, ran the unchanged `fitget.js` and `designer/shim.js` in JavaScriptCore and drew real Google data on the desktop.
+   - **Signing:** the free Apple Development certificate signed the app and the widget with no provisioning profile. The 7-day expiry that free iOS builds have does not apply. The certificate lasts a year, and Xcode renews it.
+   - **Entitlements:** the app sandbox, network access, and a team-prefixed App Group (`TEAMID.name`) all work without a paid account.
+   - **Speed:** the first run took 2.7 s and 6 Google requests. A run from the App Group cache took 17 ms and no requests.
+   - **Install location:** macOS drops a widget whose app runs from Xcode's build folder, so it never shows in the gallery. The app must be in `/Applications` or `~/Applications`. The Xcode scheme should install it there.
+   - **Sizes:** Mac widget sizes depend on the display. On the test Mac they were 164 × 164, 344 × 164, and 344 × 344, not the sizes Apple publishes. The widget must pass WidgetKit's `displaySize` to the engine, and the preview must read sizes from the system.
+   - **Sandbox:** other processes, the Terminal included, cannot read the App Group container. The sign-in login has to reach the app through the app itself.
 3. **Engine port to TypeScript.** The existing tests must pass unchanged, and the host contract comes in here.
 4. **Web designer port to React:** guided sign-in setup and the preview scenes.
 5. **Mac app:** the native designer, the widget, and the cache.
