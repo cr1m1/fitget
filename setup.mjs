@@ -7,27 +7,45 @@
 //   fitget/login.json      a new Google login, which fitget moves into the phone's Keychain and deletes
 // If this Mac has no Scriptable iCloud folder, sign-in shows a QR code for the phone instead,
 // and the designer falls back to its QR code for designs.
+// Without a Google client file yet, the designer walks you through making one and posts it to /client.
+// FITGET_ICLOUD, FITGET_HOME and FITGET_PORT move the iCloud folder, the client file's folder and the port, for tests.
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
 
 const here = import.meta.dirname;
-const PORT = 5199;
+const HOME = process.env.FITGET_HOME ?? here;
+const PORT = Number(process.env.FITGET_PORT ?? 5199);
+const DIST = join(here, "web/dist");
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const REDIRECT = ORIGIN; // Google surely accepts a bare loopback address for desktop clients, so sign-in returns to /
 const ICLOUD = process.env.FITGET_ICLOUD ?? join(homedir(), "Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents"); // the variable is for trying it out
 const SCOPES = ["sleep", "health_metrics_and_measurements", "nutrition", "activity_and_fitness"]
   .map((s) => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`);
 
-function loadClient() {
-  const folder = here;
-  const file = readdirSync(folder).find((f) => /^client_secret.*\.json$/.test(f));
-  const client = file && JSON.parse(readFileSync(join(folder, file), "utf8")).installed;
-  if (!client) throw new Error(`Put the "Desktop app" OAuth client JSON from Google Cloud in ${folder}.`);
+/**
+ * Checks a client file from Google Cloud and returns its `installed` part, or throws a sentence that says
+ * what to fix. Runs the moment the file arrives, so mistakes show while the console is still open.
+ */
+export function checkClient(text) {
+  let file;
+  try { file = JSON.parse(text); } catch { throw new Error("That isn't a JSON file. Download the client's JSON from Google Cloud and try again."); }
+  if (file?.web) throw new Error("That's a Web application client. fitget needs a Desktop app client: create one under Clients and download its JSON.");
+  const client = file?.installed;
+  if (!client) throw new Error("That isn't a Google OAuth client file. Download it from Clients in Google Auth Platform.");
+  if (typeof client.client_id !== "string" || !client.client_id.endsWith(".apps.googleusercontent.com")) throw new Error("The file has no valid client ID. Download it again from Google Cloud.");
+  if (typeof client.client_secret !== "string" || !client.client_secret) throw new Error("The file has no client secret. Create a new secret for the client in Google Cloud, then download the JSON again.");
   return client;
+}
+
+/** The client file in the fitget folder, or null when there is none yet. */
+function loadClient() {
+  const file = readdirSync(HOME).find((f) => /^client_secret.*\.json$/.test(f));
+  return file ? checkClient(readFileSync(join(HOME, file), "utf8")) : null;
 }
 
 /** Writes through a temporary file, so iCloud never syncs half a file. */
@@ -85,16 +103,31 @@ const qrPage = (link) => page(`
   <p>It works once and expires in a few minutes.</p>
   <button onclick="navigator.clipboard.writeText(${JSON.stringify(link).replaceAll('"', "&quot;")}).then(() => this.textContent = 'Copied. Now run fitget in Scriptable')">Camera not working? Copy the link</button>`);
 
-const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png" };
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml" };
 
-function main() {
-  const client = loadClient();
+const readBody = async (req) => { let body = ""; for await (const chunk of req) body += chunk; return body; };
+
+export function main({ open = !process.argv.includes("--no-open") } = {}) {
+  if (!existsSync(join(DIST, "index.html"))) throw new Error("The designer isn't built yet. Run npm run build:web, or start with npm start.");
+  let client = loadClient();
   const pending = new Map(); // sign-in state → PKCE verifier, for sign-ins started from this run
 
   const handlers = {
-    "GET /status": (req, res) => json(res, 200, { icloud: existsSync(ICLOUD) }),
+    "GET /status": (req, res) => json(res, 200, { icloud: existsSync(ICLOUD), client: client ? { ok: true, project: client.project_id ?? null } : null }),
+
+    "POST /client": async (req, res) => {
+      if (req.headers.origin !== ORIGIN) return json(res, 403, { error: "Wrong origin" });
+      const text = await readBody(req);
+      let checked;
+      try { checked = checkClient(text); } catch (error) { return json(res, 400, { error: error.message }); }
+      writeFileSync(join(HOME, "client_secret_fitget.json"), text, { mode: 0o600 });
+      client = checked;
+      console.log(`Saved the Google client for project ${checked.project_id ?? "(unnamed)"}.`);
+      json(res, 200, { ok: true });
+    },
 
     "GET /sign-in": (req, res) => {
+      if (!client) return res.writeHead(302, { location: "/?setup" }).end();
       const state = randomBytes(16).toString("base64url");
       const verifier = randomBytes(32).toString("base64url");
       pending.set(state, verifier);
@@ -148,9 +181,7 @@ function main() {
       // Only the designer on this origin may send. Another website could otherwise post here from your browser.
       if (req.headers.origin !== ORIGIN) return json(res, 403, { error: "Wrong origin" });
       if (!existsSync(ICLOUD)) return json(res, 409, { error: "No Scriptable iCloud folder on this Mac" });
-      let body = "";
-      for await (const chunk of req) body += chunk;
-      const design = JSON.parse(body);
+      const design = JSON.parse(await readBody(req));
       installScript(); // so the phone's script always knows the blocks this designer offers
       sendDesign(design);
       console.log(`Sent "${design.name}" (${design.size}).`);
@@ -164,9 +195,9 @@ function main() {
       const handler = url.pathname === "/" && url.searchParams.has("state") ? handlers.signedIn : handlers[`${req.method} ${url.pathname}`];
       if (handler) return await handler(req, res, url.searchParams);
       const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
-      if (req.method !== "GET" || !/^[\w.-]+$/.test(file) || !existsSync(join(here, "designer", file))) return res.writeHead(404).end();
-      res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream", "cache-control": "no-store" });
-      res.end(readFileSync(join(here, "designer", file)));
+      if (req.method !== "GET" || !/^(assets\/)?[\w.-]+$/.test(file) || file.includes("..") || !existsSync(join(DIST, file))) return res.writeHead(404).end();
+      res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream", "cache-control": file.startsWith("assets/") ? "max-age=31536000, immutable" : "no-store" });
+      res.end(readFileSync(join(DIST, file)));
     } catch (error) {
       console.error(error);
       if (!res.headersSent) json(res, 500, { error: error.message });
@@ -179,12 +210,16 @@ function main() {
   server.listen(PORT, "127.0.0.1", () => {
     console.log(installScript());
     console.log(`\nThe designer is open at ${ORIGIN}. Leave this running while you design. Ctrl-C stops it.`);
-    if (!process.argv.includes("--no-open")) spawn("open", [ORIGIN], { stdio: "ignore" }).on("error", () => {});
+    if (!client) console.log("There's no Google client file yet. The designer shows you how to make one.");
+    if (open) spawn("open", [ORIGIN], { stdio: "ignore" }).on("error", () => {});
   });
+  return server;
 }
 
 const json = (res, status, value) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
 const html = (res, body) => res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(body);
 
-if (process.argv.includes("--install")) console.log(installScript());
-else main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes("--install")) console.log(installScript());
+  else main();
+}

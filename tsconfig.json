@@ -20,5 +20,6 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src", "test/**/*.ts", "eslint", "vitest.config.ts"]
+  "include": ["src", "test/**/*.ts", "eslint", "vitest.config.ts", "playwright.config.ts", "web/src/vite-env.d.ts"],
+  "exclude": ["test/e2e"]
 }

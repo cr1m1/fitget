@@ -13,8 +13,8 @@ import { fakeHost, FIXED_NOW } from "../fake-host";
 type Shim = (options: Record<string, unknown>) => { globals: Record<string, unknown> };
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 /* eslint-disable @typescript-eslint/no-implied-eval -- the designer's stand-ins are classic scripts */
-const createScriptable = new Function(`${read("../../designer/shim.js")}; return createScriptable;`)() as Shim;
-const sampleHistory = new Function(`${read("../../designer/sample.js")}; return sampleHistory;`)() as (today: string) => ConstructorParameters<typeof HealthData>[0];
+const createScriptable = (new Function(`${read("../../designer/shim.js")}; return createScriptable;`) as () => Shim)();
+const sampleHistory = (new Function(`${read("../../designer/sample.js")}; return sampleHistory;`) as () => (today: string) => ConstructorParameters<typeof HealthData>[0])();
 /* eslint-enable @typescript-eslint/no-implied-eval */
 
 beforeAll(() => {
@@ -53,8 +53,8 @@ const designArb = fc.record({ size: sizeArb, entropy: fc.array(fc.nat(), { minLe
 
 const leaves = (cut: Cut): Cut[] => (cut.parts ? cut.parts.flatMap(leaves) : [cut]);
 
-test("every guillotine layout is valid, and split() finds each block exactly once", () => {
-  fc.assert(fc.property(designArb, (design) => {
+test("every guillotine layout is valid, and split() finds each block exactly once", async () => {
+  await fc.assert(fc.property(designArb, (design) => {
     expect(() => checkDesign(design)).not.toThrow();
     const { cols, rows } = SIZES[design.size];
     const parts = leaves(split(design.items, { x: 0, y: 0, w: cols, h: rows }));
@@ -67,8 +67,8 @@ test("every guillotine layout is valid, and split() finds each block exactly onc
   }));
 });
 
-test("a block moved onto another, or off the grid, is turned away", () => {
-  fc.assert(fc.property(designArb, fc.nat(), fc.integer({ min: -2, max: 5 }), fc.integer({ min: -2, max: 5 }), (design, pick, dx, dy) => {
+test("a block moved onto another, or off the grid, is turned away", async () => {
+  await fc.assert(fc.property(designArb, fc.nat(), fc.integer({ min: -2, max: 5 }), fc.integer({ min: -2, max: 5 }), (design, pick, dx, dy) => {
     fc.pre(design.items.length > 0);
     const moved = structuredClone(design);
     const item = moved.items[pick % moved.items.length];
@@ -82,8 +82,8 @@ test("a block moved onto another, or off the grid, is turned away", () => {
   }));
 });
 
-test("a block the script doesn't know asks for a newer script", () => {
-  fc.assert(fc.property(designArb, fc.string({ minLength: 1 }).filter((s) => !(s in BLOCKS)), (design, name) => {
+test("a block the script doesn't know asks for a newer script", async () => {
+  await fc.assert(fc.property(designArb, fc.string({ minLength: 1 }).filter((s) => !(s in BLOCKS)), (design, name) => {
     fc.pre(design.items.length > 0);
     const changed = structuredClone(design);
     const first = changed.items[0];
@@ -92,12 +92,12 @@ test("a block the script doesn't know asks for a newer script", () => {
   }));
 });
 
-test("packing a design for the QR code loses nothing", () => {
-  fc.assert(fc.property(designArb, (design) => { expect(unpackDesign(packDesign(design))).toEqual(design); }));
+test("packing a design for the QR code loses nothing", async () => {
+  await fc.assert(fc.property(designArb, (design) => { expect(unpackDesign(packDesign(design))).toEqual(design); }));
 });
 
-test("cell sizes add up: two neighbours and the gap between them fill the area they span", () => {
-  fc.assert(fc.property(sizeArb, fc.nat(), fc.nat(), (size, a, b) => {
+test("cell sizes add up: two neighbours and the gap between them fill the area they span", async () => {
+  await fc.assert(fc.property(sizeArb, fc.nat(), fc.nat(), (size, a, b) => {
     const { cols, rows } = SIZES[size];
     const w1 = 1 + (a % (cols - 1)); const w2 = cols - w1;
     const h1 = 1 + (b % (rows - 1)); const h2 = rows - h1;
@@ -106,27 +106,27 @@ test("cell sizes add up: two neighbours and the gap between them fill the area t
   }));
 });
 
-test("days step forward and back to where they started, and sort in time order", () => {
+test("days step forward and back to where they started, and sort in time order", async () => {
   const day = fc.date({ min: new Date("2000-01-01"), max: new Date("2090-01-01"), noInvalidDate: true }).map((d) => d.toISOString().slice(0, 10));
-  fc.assert(fc.property(day, fc.integer({ min: -4000, max: 4000 }), (d, n) => {
+  await fc.assert(fc.property(day, fc.integer({ min: -4000, max: 4000 }), (d, n) => {
     expect(addDays(addDays(d, n), -n)).toBe(d);
     if (n > 0) expect(addDays(d, n) > d).toBe(true);
     expect(addDays(d, n)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   }));
 });
 
-test("every metric formats any finite value without NaN, undefined or Infinity", () => {
-  fc.assert(fc.property(fc.constantFrom(...Object.keys(METRICS)), fc.double({ min: -1e6, max: 1e6, noNaN: true }), (id, value) => {
+test("every metric formats any finite value without NaN, undefined or Infinity", async () => {
+  await fc.assert(fc.property(fc.constantFrom(...Object.keys(METRICS)), fc.double({ min: -1e6, max: 1e6, noNaN: true }), (id, value) => {
     expect(format(id, value)).not.toMatch(/NaN|undefined|null|Infinity/);
   }));
 });
 
-test("random designs draw without garbage text, with a year of data and with none", () => {
+test("random designs draw without garbage text, with a year of data and with none", async () => {
   const today = new Date(FIXED_NOW).toISOString().slice(0, 10);
   const full = new HealthData(sampleHistory(today), today);
   const empty = new HealthData({}, today);
   const texts = (node: { type?: string; value?: string; children?: unknown[] }): string[] => (node.type === "text" ? [node.value ?? ""] : (node.children ?? []).flatMap((c) => texts(c as typeof node)));
-  fc.assert(fc.property(designArb, (design) => {
+  await fc.assert(fc.property(designArb, (design) => {
     for (const d of [full, empty]) expect(texts(drawDesign(checkDesign(design), d) as never).join(" ")).not.toMatch(/NaN|undefined|null|Infinity|Invalid/);
   }), { numRuns: 60 });
 });

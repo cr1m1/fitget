@@ -1,11 +1,9 @@
 // Run after changing src/:  npm run build
 // 1. fitget.js: src/main.ts as one Scriptable script.
 // 2. fitget.min.js: the same script on one line, for pasting into Scriptable, which can lose line breaks.
-// 3. designer/engine.js: that one line wrapped in a function, so the designer runs exactly what the phone runs.
 import { readFileSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
 import { minify } from "terser";
-import { createScriptable } from "../test/run.mjs";
 
 const at = (name) => new URL(name, import.meta.url);
 const HEADER = `// Variables used by Scriptable.
@@ -32,11 +30,4 @@ const { code } = await minify(readFileSync(at("../fitget.js"), "utf8"), {
 });
 if (code.includes("\n")) throw new Error("fitget.min.js still has a line break");
 writeFileSync(at("../fitget.min.js"), code);
-writeFileSync(at("engine.js"), `// Made by build.mjs from fitget.js. Change that file instead.
-async function fitgetEngine({ ${Object.keys(createScriptable().globals).join(", ")} }, fitgetHost) {
-//<fitget.js>
-${code}
-//</fitget.js>
-}
-`);
 console.log(`fitget.min.js: ${code.length} characters on one line`);
