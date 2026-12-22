@@ -1,0 +1,19 @@
+name: Something doesn't work
+description: A widget, the designer or sign-in does something wrong.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: iPhone model and iOS version, Mac and macOS version, or browser.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Leave out tokens, client secrets and health numbers you don't want public.
