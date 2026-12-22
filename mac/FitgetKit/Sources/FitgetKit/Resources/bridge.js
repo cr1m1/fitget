@@ -4,6 +4,7 @@
   const parse = (text) => (text === null || text === undefined ? null : JSON.parse(text));
   const data = (history) => new api.HealthData(parse(history) ?? sampleHistory(api.today()));
   const metrics = Object.fromEntries(Object.entries(api.METRICS).map(([id, m]) => [id, { name: m.name, short: m.short, unit: m.unit, icon: m.icon, hue: m.hue, goal: m.goal }]));
+  var host;
   return {
     catalog() {
       const ranges = Object.fromEntries([7, 14, 30, 90, 365].map((n) => [String(n), api.rangeName(n)]));
@@ -87,5 +88,4 @@
       api.setHost(host);
     },
   };
-  var host;
 })
