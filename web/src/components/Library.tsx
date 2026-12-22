@@ -1,7 +1,7 @@
 // Blocks to add and designs to open. Previews draw with the data the designer is showing.
 import { memo, useMemo } from "react";
 import { areaSize, BLOCKS, type Design, drawBlock, drawDesign, type HealthData, type Item, METRICS, PRESETS, type WidgetNode, widgetSize } from "../engine";
-import { blockGroups, copy, plainText } from "../editor";
+import { blockGroups, copy, plainText } from "../../../src/engine/editor";
 import type { Scheme } from "../render";
 import { schemeFor } from "./Stage";
 import { WidgetView } from "./WidgetView";

@@ -128,4 +128,5 @@ declare const config: { runsInWidget: boolean; runsInAccessoryWidget: boolean; w
 declare const args: { queryParameters: Record<string, string> | null; widgetParameter: string | null; widgetAction: { id: string } | null };
 
 /** Set by the designer and the tests to receive the engine's functions instead of running the script. */
-declare const fitgetHost: ((exports: Record<string, unknown>) => void) | undefined;
+// eslint-disable-next-line @typescript-eslint/consistent-type-imports -- a top-level import would turn this file of globals into a module
+declare const fitgetHost: ((api: import("./engine/api").Api) => void) | undefined;

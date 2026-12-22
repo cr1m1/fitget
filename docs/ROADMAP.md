@@ -95,8 +95,12 @@ Formal verification is out of scope. fitget has no protocol complex enough to ne
 4. **Web designer port to React, done.** The designer in `web/` is React and Vite in strict TypeScript, and draws with `src/engine` directly through its own small host. It keeps every feature of the old designer and adds:
    - **Guided sign-in setup.** Without a client file, the designer walks through each Google Cloud step and checks the dropped file at once. A Web application client, a missing secret or a wrong file each get a sentence that says what to do.
    - **Preview scenes.** A picker shows iPhone mini, iPhone, Plus, Pro Max and Mac at their exact widget sizes, in light, dark and tinted appearance. The engine takes a widget frame, so the Mac widget can pass WidgetKit's `displaySize`.
-   - **Tests.** Unit tests cover the editing rules in `web/src/editor.ts` and the client check. Playwright drives the designer against the real server, and CI attaches a picture of every block and design to each run.
-5. **Mac app:** the native designer, the widget, and the cache.
+   - **Tests.** Unit tests cover the editing rules (now in `src/engine/editor.ts`) and the client check. Playwright drives the designer against the real server, and CI attaches a picture of every block and design to each run.
+5. **Mac app, done.** `mac/` holds a SwiftUI designer and a WidgetKit extension, made from `mac/project.yml` with XcodeGen. Both run `fitget.js` in JavaScriptCore through `FitgetKit`, a Swift package with the native host.
+   - **One set of rules.** The editing rules moved from the web designer into `src/engine/editor.ts`. The Mac designer calls them through the engine, so blocks move, resize and fit the same way in both.
+   - **A thin bridge.** `bridge.js` is the only JavaScript written for the Mac, and everything crosses it as JSON. It is tested in Node on every platform, and from Swift on macOS.
+   - **The login stays in the App Group.** A free Apple ID can sign a team-prefixed App Group, but not a shared keychain group. The spike found that macOS opens the App Group folder only to the app and its widget, so the login lives there.
+   - **Checks.** CI on macOS runs SwiftLint in strict mode, the XCTest suite and an unsigned `xcodebuild`. The tests run the host contract against a fake host and the real one, draw every preset and block in JavaScriptCore, check each SF Symbol exists, and render with SwiftUI. A lint rule flags web APIs that JavaScriptCore lacks.
 6. **v1:** CI on every layer, docs, and screenshots.
 
 If the spike shows that free signing cannot run Mac widgets, the architecture stays. Only the install instructions change: Mac widgets would then need a paid Apple account or a self-signed build.

@@ -1,0 +1,30 @@
+# Strict, with the few rules that fight SwiftUI's style turned down.
+included: [App, Widget, FitgetKit/Sources, FitgetKit/Tests]
+strict: true
+opt_in_rules:
+  - closure_spacing
+  - contains_over_first_not_nil
+  - empty_count
+  - first_where
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - last_where
+  - modifier_order
+  - redundant_nil_coalescing
+  - sorted_first_last
+  - toggle_bool
+disabled_rules:
+  - multiple_closures_with_trailing_closure
+  - opening_brace
+  - trailing_comma
+line_length:
+  warning: 200
+  ignores_comments: true
+identifier_name:
+  min_length: 1
+type_body_length: 400
+file_length: 500
+function_body_length: 80
+large_tuple: 4
+nesting:
+  type_level: 2

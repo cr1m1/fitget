@@ -27,6 +27,7 @@ tester.run("host-only", plugin.rules["host-only"], {
     { code: "fetch('https://x');", filename: engine, errors: [{ messageId: "host" }] },
     { code: "new Alert();", filename: engine, errors: [{ messageId: "app" }] },
     { code: "config.runsInWidget;", filename: engine, errors: [{ messageId: "app" }] },
+    { code: "structuredClone({});", filename: engine, errors: [{ messageId: "missing" }] },
   ],
 });
 

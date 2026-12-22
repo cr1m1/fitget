@@ -3,7 +3,7 @@
 import { type KeyboardEvent, type PointerEvent, useMemo, useRef, useState } from "react";
 import type { Device, Look } from "../devices";
 import { areaSize, blockById, type Design, drawDesign, GAP, type HealthData, PADDING, SIZES, THEMES, type WidgetNode, widgetSize } from "../engine";
-import { copy, fits } from "../editor";
+import { copy, fits } from "../../../src/engine/editor";
 import type { Scheme } from "../render";
 import { WidgetView } from "./WidgetView";
 

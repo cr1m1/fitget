@@ -9,23 +9,16 @@
 //   host       the network, storage, secrets and clock, which src/scriptable/host.ts provides
 //
 // The web designer and the Mac widget run the same fitget.js and pass `fitgetHost` to get the engine.
-import { BLOCKS, hueOf, optionsOf, rangeName, typesFor } from "./engine/blocks";
-import { TYPES } from "./engine/datatypes";
-import { addDays, localDay } from "./engine/dates";
-import { areaSize, checkDesign, DEFAULTS, drawBlock, drawDesign, GAP, packDesign, PADDING, SIZES, split, unpackDesign, widgetSize } from "./engine/designs";
-import { format, shortName } from "./engine/format";
+import { api } from "./engine/api";
 import { SignedOut } from "./engine/google";
 import { setHost } from "./engine/host";
-import { HealthData, METRICS } from "./engine/metrics";
-import { HUES, THEMES } from "./engine/palette";
-import { PRESETS } from "./engine/presets";
 import { ask, runInApp, runInWidget } from "./scriptable/app";
 import { scriptableHost } from "./scriptable/host";
 
 setHost(scriptableHost());
 
 if (typeof fitgetHost === "function") {
-  fitgetHost({ METRICS, BLOCKS, SIZES, THEMES, HUES, TYPES, DEFAULTS, HealthData, addDays, localDay, GAP, PADDING, split, checkDesign, drawDesign, drawBlock, areaSize, widgetSize, packDesign, unpackDesign, optionsOf, hueOf, typesFor, format, rangeName, shortName, PRESETS });
+  fitgetHost(api);
 } else {
   try {
     await (config.runsInWidget ? runInWidget() : runInApp());

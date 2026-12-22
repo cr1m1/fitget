@@ -6,7 +6,7 @@ import { Library } from "./components/Library";
 import { Segmented } from "./components/Segmented";
 import { schemeFor, Stage } from "./components/Stage";
 import { deviceById, DEVICES, type Look, LOOKS } from "./devices";
-import * as edit from "./editor";
+import * as edit from "../../src/engine/editor";
 import { type Design, HealthData, type Item, PRESETS, sampleHistory, setScreen, SIZES, type SizeName, today } from "./engine";
 import { sendDesign, type Status, status as fetchStatus } from "./server";
 

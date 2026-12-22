@@ -57,3 +57,24 @@ export async function accessToken(): Promise<string> {
   const token = await requestToken(login, { grant_type: "refresh_token", refresh_token: login.refreshToken });
   return saveLogin(login, token).accessToken;
 }
+
+/** The part of a Google Cloud client file fitget uses. */
+export interface ClientFile { client_id: string; client_secret: string; project_id?: string }
+
+/**
+ * Checks a client file from Google Cloud and returns its `installed` part, or throws a sentence that says
+ * what to fix. Both designers run it the moment the file arrives, so mistakes show while the console is open.
+ */
+export function checkClient(text: string): ClientFile {
+  let file: { web?: unknown; installed?: Partial<ClientFile> } | null;
+  try { file = JSON.parse(text) as typeof file; } catch { throw new Error("That isn't a JSON file. Download the client's JSON from Google Cloud and try again."); }
+  if (file?.web) throw new Error("That's a Web application client. fitget needs a Desktop app client: create one under Clients and download its JSON.");
+  const client = file?.installed;
+  if (!client) throw new Error("That isn't a Google OAuth client file. Download it from Clients in Google Auth Platform.");
+  if (typeof client.client_id !== "string" || !client.client_id.endsWith(".apps.googleusercontent.com")) throw new Error("The file has no valid client ID. Download it again from Google Cloud.");
+  if (typeof client.client_secret !== "string" || !client.client_secret) throw new Error("The file has no client secret. Create a new secret for the client in Google Cloud, then download the JSON again.");
+  return { client_id: client.client_id, client_secret: client.client_secret, ...(client.project_id && { project_id: client.project_id }) };
+}
+
+/** The four read-only scopes fitget asks Google for. */
+export const SCOPES = ["sleep", "health_metrics_and_measurements", "nutrition", "activity_and_fitness"].map((s) => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`);

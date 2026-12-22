@@ -31,7 +31,7 @@ jobs:
       - run: npm run build:web
       - name: Built files match the source
         run: |
-          if ! git diff --exit-code -- fitget.js fitget.min.js; then
+          if ! git diff --exit-code -- fitget.js fitget.min.js mac/FitgetKit/Sources/FitgetKit/Resources; then
             echo "::error::fitget.js or fitget.min.js is out of date. Run npm run build and commit the result."
             exit 1
           fi
@@ -76,6 +76,34 @@ jobs:
         with:
           name: playwright-report
           path: playwright-report
+
+  # The Mac app: its Swift lint, the engine and host contract in JavaScriptCore, and an unsigned build.
+  mac:
+    # Intel: GitHub's arm64 macOS runners are often too busy to take the job at all.
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen and SwiftLint
+        run: brew install xcodegen swiftlint
+      - name: Lint Swift
+        working-directory: mac
+        run: swiftlint lint --strict --reporter github-actions-logging
+      # Each check runs even when one before it failed, so one macOS run reports them all.
+      - name: Test FitgetKit
+        if: ${{ !cancelled() }}
+        working-directory: mac/FitgetKit
+        env:
+          FITGET_NO_GPU: "1" # the virtual Mac's Metal device crashes SwiftUI's ImageRenderer
+        run: swift test -Xswiftc -warnings-as-errors
+      - name: Build the app and its widget
+        if: ${{ !cancelled() }}
+        working-directory: mac
+        run: |
+          xcodegen generate
+          xcodebuild -project fitget.xcodeproj -scheme fitget -configuration Debug -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" build > build.log 2>&1 || { grep -E "error:|warning: .*fitget" build.log | head -n 80; tail -n 30 build.log; exit 1; }
+          test -d build/Build/Products/Debug/fitget.app/Contents/PlugIns/FitgetWidget.appex
 
   workflows:
     runs-on: ubuntu-latest

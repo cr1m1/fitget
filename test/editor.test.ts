@@ -1,7 +1,7 @@
 // The designer's editing rules, without a browser.
 import { describe, expect, test } from "vitest";
-import { addBlock, commit, duplicateBlock, moveBlock, redo, removeBlock, resizeBlock, resizeWidget, room, setOption, startHistory, undo } from "../../web/src/editor";
-import type { Design } from "../../web/src/engine";
+import { addBlock, commit, duplicateBlock, moveBlock, redo, removeBlock, resizeBlock, resizeWidget, room, setOption, startHistory, undo } from "../src/engine/editor";
+import type { Design } from "../src/engine/designs";
 
 const empty = (size: Design["size"] = "large"): Design => ({ name: "t", size, theme: "auto", items: [] });
 const withItems = (items: Design["items"], size: Design["size"] = "large"): Design => ({ ...empty(size), items });

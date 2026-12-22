@@ -1,12 +1,17 @@
-// The designer's editing rules, without any UI: where blocks fit, and how each edit changes a design.
+// The designers' editing rules, without any UI: where blocks fit, and how each edit changes a design.
+// The web designer and the Mac app both call these, so a block moves the same way in each.
 // Every function returns a new design, or a message for the person when the edit can't happen.
-import { BLOCKS, blockById, checkDesign, type Design, type Item, type SizeName, SIZES } from "./engine";
+import { BLOCKS, blockById } from "./blocks";
+import { checkDesign, type Design, type Item, type SizeName, SIZES } from "./designs";
+
+/** A deep copy of plain JSON data. structuredClone isn't in JavaScriptCore or Scriptable. */
+export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 export interface Area { x: number; y: number; w: number; h: number }
 export type Edit = { design: Design; selected?: number | null; message?: string } | { message: string; design?: undefined };
 
-export const copy = (design: Design): Design => structuredClone(design);
-export const valid = (design: unknown): Design | null => { try { return checkDesign(structuredClone(design)); } catch { return null; } };
+export const copy = (design: Design): Design => clone(design);
+export const valid = (design: unknown): Design | null => { try { return checkDesign(clone(design)); } catch { return null; } };
 
 const covers = (a: Area, b: Area) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -72,7 +77,7 @@ export function duplicateBlock(design: Design, index: number): Edit {
   const place = room(design, it.w, it.h, it);
   if (!place) return { message: "No room for a copy." };
   const next = copy(design);
-  next.items.push({ ...structuredClone(it), ...place });
+  next.items.push({ ...clone(it), ...place });
   return { design: next, selected: next.items.length - 1 };
 }
 
@@ -82,7 +87,7 @@ export function resizeWidget(design: Design, size: SizeName): Edit {
   const keep = design.items.filter((it) => it.x + it.w <= cols && it.y + it.h <= rows);
   const lost = design.items.length - keep.length;
   return {
-    design: { ...copy(design), size, items: structuredClone(keep) }, selected: null,
+    design: { ...copy(design), size, items: clone(keep) }, selected: null,
     ...(lost && { message: `${lost} ${lost === 1 ? "block" : "blocks"} didn't fit. Undo brings ${lost === 1 ? "it" : "them"} back.` }),
   };
 }
@@ -116,6 +121,11 @@ export function redo(history: History): History {
 }
 
 /** So "vo2" finds "VO₂". */
+/** What the designers call each option. */
+export const OPTION_NAMES: Partial<Record<string, string>> = { metric: "Shows", second: "Second", third: "Third", other: "Against", when: "Compare", range: "Period", goal: "Daily goal", set: "Metrics" };
+/** Blocks that draw in many colours, so they have no colour to pick. */
+export const NO_COLOR = new Set(["rings", "table", "changes", "updated"]);
+
 export const plainText = (text: string) => text.normalize("NFKD").toLowerCase();
 
 export const blockGroups = () => ["All", ...new Set(Object.values(BLOCKS).map((b) => b.group))];

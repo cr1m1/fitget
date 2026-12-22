@@ -5,7 +5,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import fitget from "./eslint/plugin.js";
 
 export default tseslint.config(
-  { ignores: ["fitget.js", "fitget.min.js", "node_modules/", "spike/", "playwright-report/", "test-results/", "test/previews/", "mac/build/", "web/dist/"] },
+  { ignores: ["fitget.js", "fitget.min.js", "node_modules/", "spike/", "playwright-report/", "test-results/", "test/previews/", "mac/build/", "web/dist/", "mac/FitgetKit/Sources/FitgetKit/Resources/{fitget,fitget.min,shim,sample}.js", "mac/FitgetKit/.build/"] },
   js.configs.recommended,
   {
     files: ["src/**/*.ts", "test/**/*.ts", "web/**/*.{ts,tsx}", "vitest.config.ts", "playwright.config.ts"],
