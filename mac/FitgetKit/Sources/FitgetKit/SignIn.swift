@@ -107,7 +107,7 @@ public enum SignIn {
                         let body = reply(target)
                         let response = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
                         connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
-                        listener.cancel()
+                        self.listener.cancel()
                         if let error { continuation.resume(throwing: error) } else { continuation.resume(returning: target) }
                     }
                 }

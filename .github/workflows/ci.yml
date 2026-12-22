@@ -93,7 +93,7 @@ jobs:
       - name: Test FitgetKit
         if: ${{ !cancelled() }}
         working-directory: mac/FitgetKit
-        run: swift test
+        run: swift test -Xswiftc -warnings-as-errors
       - name: Build the app and its widget
         if: ${{ !cancelled() }}
         working-directory: mac
