@@ -2,6 +2,9 @@ import CoreGraphics
 import Foundation
 import JavaScriptCore
 
+/// nil as JavaScript's null.
+func orNull(_ text: String?) -> Any { text.map { $0 as Any } ?? NSNull() }
+
 public enum EngineError: LocalizedError, Equatable {
     case missing(String)
     case script(String)
@@ -38,7 +41,7 @@ public final class Engine: @unchecked Sendable {
         let run = context.evaluateScript("(async function (fitgetHost) {\n\(script)\n})")
         var api: JSValue?
         let receive: @convention(block) (JSValue) -> Void = { api = $0 }
-        run?.call(withArguments: [JSValue(object: receive, in: context) as Any])
+        run?.call(withArguments: [unsafeBitCast(receive, to: AnyObject.self)])
         guard let api, failure == nil else { throw EngineError.script(failure ?? "fitget.js didn't hand over its engine.") }
         guard let make = context.evaluateScript(bridgeSource), let bridge = make.call(withArguments: [api, context.objectForKeyedSubscript("sampleHistory") as Any]) else {
             throw EngineError.script(failure ?? "The bridge didn't load.")
@@ -59,7 +62,7 @@ public final class Engine: @unchecked Sendable {
 
     /// The native host as a JavaScript object for src/engine/host.ts, built in Resources/bridge.js.
     private static func native(_ host: NativeHost, queue: DispatchQueue, context: JSContext) -> JSValue {
-        let object = JSValue(newObjectIn: context)!
+        let object: JSValue = JSValue(newObjectIn: context)
         let fetch: @convention(block) (String, JSValue, JSValue) -> Void = { json, resolve, reject in
             guard let request = try? JSONDecoder().decode(HTTPRequest.self, from: Data(json.utf8)) else {
                 reject.call(withArguments: ["fitget sent a request it couldn't read."])
@@ -79,8 +82,13 @@ public final class Engine: @unchecked Sendable {
         let secret: @convention(block) (String) -> Any = { host.secret($0) ?? NSNull() }
         let setSecret: @convention(block) (String, String) -> Void = { host.setSecret($0, $1) }
         let now: @convention(block) () -> Double = { host.now() }
-        let functions: [(String, Any)] = [("fetch", fetch), ("read", read), ("write", write), ("secret", secret), ("setSecret", setSecret), ("now", now)]
+        // Each block is cast where its type is concrete: JavaScriptCore turns Objective-C blocks into functions.
+        let functions: [(String, AnyObject)] = [
+            ("fetch", unsafeBitCast(fetch, to: AnyObject.self)), ("read", unsafeBitCast(read, to: AnyObject.self)), ("write", unsafeBitCast(write, to: AnyObject.self)),
+            ("secret", unsafeBitCast(secret, to: AnyObject.self)), ("setSecret", unsafeBitCast(setSecret, to: AnyObject.self)), ("now", unsafeBitCast(now, to: AnyObject.self)),
+        ]
         for (name, function) in functions { object.setObject(function, forKeyedSubscript: name as NSString) }
+
         return object
     }
 
@@ -118,30 +126,30 @@ public final class Engine: @unchecked Sendable {
                 let ok: @convention(block) (JSValue) -> Void = { value in
                     guard !done else { return }
                     done = true
-                    continuation.resume(returning: value.isString ? value.toString() : "")
+                    continuation.resume(returning: value.isString ? value.toString() ?? "" : "")
                 }
                 let fail: @convention(block) (JSValue) -> Void = { error in
                     guard !done else { return }
                     done = true
                     continuation.resume(throwing: EngineError.script(error.forProperty("message")?.toString() ?? error.toString() ?? "\(name) failed."))
                 }
-                promise.invokeMethod("then", withArguments: [JSValue(object: ok, in: context) as Any, JSValue(object: fail, in: context) as Any])
+                promise.invokeMethod("then", withArguments: [unsafeBitCast(ok, to: AnyObject.self), unsafeBitCast(fail, to: AnyObject.self)])
             }
         }
     }
 
-    private func json<T: Encodable>(_ value: T) throws -> String { String(decoding: try JSONEncoder().encode(value), as: UTF8.self) }
+    private func json<T: Encodable>(_ value: T) throws -> String { try JSONEncoder().encode(value).text }
 
     public func catalog() throws -> Catalog { try decode(Catalog.self, "catalog") }
 
     /// Draws a design at a frame in points, with saved history or, when there is none, the sample year.
     public func draw(_ design: Design, history: String? = nil, frame: CGSize) throws -> Node {
-        try decode(Node.self, "draw", [try json(design), history ?? NSNull(), frame.width, frame.height])
+        try decode(Node.self, "draw", [try json(design), orNull(history), frame.width, frame.height])
     }
 
     /// One block on its own, as the library shows it.
     public func drawBlock(_ item: Item, history: String? = nil) throws -> (node: Node, size: CGSize) {
-        let node = try decode(Node.self, "drawBlock", [try json(item), history ?? NSNull()])
+        let node = try decode(Node.self, "drawBlock", [try json(item), orNull(history)])
         return (node, node.extent ?? CGSize(width: 100, height: 100))
     }
 
@@ -154,7 +162,7 @@ public final class Engine: @unchecked Sendable {
     /// Runs one of the editing rules in src/engine/editor.ts: addBlock, moveBlock, resizeBlock and so on.
     public func edit(_ rule: String, _ arguments: [Any]) throws -> EditResult {
         let data = try JSONSerialization.data(withJSONObject: arguments, options: [.fragmentsAllowed])
-        return try decode(EditResult.self, "edit", [rule, String(decoding: data, as: UTF8.self)])
+        return try decode(EditResult.self, "edit", [rule, data.text])
     }
 
     public func edit(_ rule: String, design: Design, _ more: [Any] = []) throws -> EditResult {
@@ -200,5 +208,8 @@ public final class Engine: @unchecked Sendable {
     public var isSignedIn: Bool { (try? call("signedIn").toBool()) ?? false }
 
     /// The login as the phone keeps it, to send to the iPhone once through iCloud.
-    public var login: String? { try? call("login").toString() }
+    public var login: String? {
+        guard let value = try? call("login"), value.isString else { return nil }
+        return value.toString()
+    }
 }

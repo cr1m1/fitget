@@ -1,3 +1,4 @@
+import AppKit
 import FitgetKit
 import Observation
 import SwiftUI
@@ -5,6 +6,9 @@ import WidgetKit
 
 /// A screen to preview on: the Mac's own widget sizes, or an iPhone's in points.
 struct Device: Identifiable, Hashable {
+    static func == (lhs: Device, rhs: Device) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+
     let id: String
     let name: String
     let small: CGSize, medium: CGSize, large: CGSize
@@ -174,10 +178,7 @@ struct Cell: Hashable { var x: Int, y: Int }
 
     func tree() -> Node? {
         guard let engine else { return nil }
-        do { return try engine.draw(design, history: history, frame: frame) } catch {
-            problem = error.localizedDescription
-            return nil
-        }
+        return try? engine.draw(design, history: history, frame: frame)
     }
 
     func blockPreview(_ id: String) -> (node: Node, size: CGSize)? {
@@ -236,7 +237,7 @@ struct Cell: Hashable { var x: Int, y: Int }
     func useClient(file text: String) throws {
         guard let engine else { return }
         let checked = try engine.checkClient(text)
-        secrets.set("fitget.client", String(decoding: try JSONEncoder().encode(checked), as: UTF8.self))
+        secrets.set("fitget.client", try JSONEncoder().encode(checked).text)
         client = checked
     }
 

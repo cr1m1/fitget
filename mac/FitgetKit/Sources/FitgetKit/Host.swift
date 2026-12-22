@@ -52,7 +52,7 @@ public enum SecretStore: Sendable {
             var values = all(url)
             values[key] = value
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? JSONEncoder().encode(values).write(to: url, options: [.atomic, .completeFileProtection])
+            try? JSONEncoder().encode(values).write(to: url, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         case .keychain(let keychain):
             if let value { keychain.set(key, value) } else { keychain.remove(key) }
@@ -81,7 +81,7 @@ public final class SystemHost: NativeHost, @unchecked Sendable {
         session.dataTask(with: urlRequest) { data, response, error in
             if let error { return completion(.failure(error)) }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            completion(.success((status, String(decoding: data ?? Data(), as: UTF8.self))))
+            completion(.success((status, (data ?? Data()).text)))
         }.resume()
     }
 
@@ -121,7 +121,7 @@ public struct Keychain: Sendable {
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return String(decoding: data, as: UTF8.self)
+        return data.text
     }
 
     public func set(_ key: String, _ value: String) {
@@ -130,11 +130,11 @@ public struct Keychain: Sendable {
         if status == errSecItemNotFound {
             var add = query(key)
             add[kSecValueData as String] = data
-            SecItemAdd(add as CFDictionary, nil)
+            _ = SecItemAdd(add as CFDictionary, nil)
         }
     }
 
-    public func remove(_ key: String) { SecItemDelete(query(key) as CFDictionary) }
+    public func remove(_ key: String) { _ = SecItemDelete(query(key) as CFDictionary) }
 }
 
 /// The folder the app and the widget share: the App Group container, named in Info.plist as FitgetAppGroup.

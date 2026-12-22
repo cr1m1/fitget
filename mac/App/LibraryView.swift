@@ -83,7 +83,8 @@ struct BlockCard: View {
     var body: some View {
         let block = designer.catalog?.blocks[id]
         VStack(alignment: .leading, spacing: 4) {
-            if let (node, size) = designer.blockPreview(id) {
+            if let preview = designer.blockPreview(id) {
+                let (node, size) = preview
                 let scale = min(1, 118 / max(size.width, 1), 90 / max(size.height, 1))
                 NodeView(node: node, look: designer.look)
                     .frame(width: size.width, height: size.height)

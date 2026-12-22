@@ -36,7 +36,7 @@ struct Entry: TimelineEntry {
 
 /// Draws with the same engine as the phone. Each refresh fetches only what's new and falls back to saved history.
 struct Provider: AppIntentTimelineProvider {
-    func placeholder(in context: Context) -> Entry { Entry(date: .now, node: nil, note: nil) }
+    func placeholder(in _: Context) -> Entry { Entry(date: .now, node: nil, note: nil) }
 
     func snapshot(for configuration: ChooseDesign, in context: Context) async -> Entry {
         await entry(for: configuration, in: context, fetch: false)
@@ -54,7 +54,7 @@ struct Provider: AppIntentTimelineProvider {
         default: .medium
         }
         let saved = Library().designs()
-        let design = configuration.design?.design ?? saved.last { $0.size == size }
+        let design = configuration.design?.design ?? saved.last(where: { $0.size == size })
         guard let design else { return Entry(date: .now, node: nil, note: "Make a \(size.rawValue) design in fitget and save it.") }
         do {
             let engine = try Engine(host: SystemHost())
