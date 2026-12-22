@@ -2,34 +2,26 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-purple; icon-glyph: heartbeat;
 
-// fitget: widgets built from your Google Health data.
-// On your Mac, run npm start in this folder: it installs this script, signs in and sends designs through iCloud.
-//
-// How it fits together:
-//   TYPES    what to ask Google for, and how to read each day out of the answer
-//   METRICS  one number per day, taken from a type or worked out from several
-//   BLOCKS   small pieces that draw metrics at one or more grid sizes
-//   a design { name, size, theme, items: [{ block, x, y, w, h, options }] } on a grid of cells
+// fitget: widgets built from your Google Health data. https://github.com/cr1m1/fitget
+// Built from src/fitget.ts by npm run build. Change that file instead.
 
-// ---------- Google Health ----------
-
-const LOGIN = "fitget.login";
-const HEALTH = "https://health.googleapis.com/v4/users/me/dataTypes";
-const MINUTE = 60_000;
-const DAY = 86_400_000;
-
-class SignedOut extends Error {}
-
-const pad = (n) => String(n).padStart(2, "0");
-const iso = (d) => `${d.year}-${pad(d.month)}-${pad(d.day)}`;
-const civil = (day) => { const [year, month, date] = day.split("-").map(Number); return { year, month, day: date }; };
-/** Days are "2026-12-21" strings, so they sort and compare as text. */
-const addDays = (day, n) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10);
-const localDay = (date) => iso({ year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() });
-
-const load = (key) => (Keychain.contains(key) ? JSON.parse(Keychain.get(key)) : null);
-const save = (key, value) => Keychain.set(key, JSON.stringify(value));
-
+// src/fitget.ts
+var LOGIN = "fitget.login";
+var HEALTH = "https://health.googleapis.com/v4/users/me/dataTypes";
+var MINUTE = 6e4;
+var DAY = 864e5;
+var SignedOut = class extends Error {
+};
+var pad = (n) => String(n).padStart(2, "0");
+var iso = (d) => `${d.year}-${pad(d.month)}-${pad(d.day)}`;
+var civil = (day) => {
+  const [year, month, date] = day.split("-").map(Number);
+  return { year, month, day: date };
+};
+var addDays = (day, n) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10);
+var localDay = (date) => iso({ year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() });
+var load = (key) => Keychain.contains(key) ? JSON.parse(Keychain.get(key)) : null;
+var save = (key, value) => Keychain.set(key, JSON.stringify(value));
 async function send(url, { method = "GET", headers = {}, body } = {}) {
   const request = new Request(url);
   request.method = method;
@@ -39,167 +31,190 @@ async function send(url, { method = "GET", headers = {}, body } = {}) {
   const json = await request.loadJSON();
   const status = request.response.statusCode;
   if (status === 200) return json;
-  if (status === 401 || json.error === "invalid_grant") throw new SignedOut("Your Google sign-in has expired.");
-  throw new Error(`Google error ${status}: ${json.error_description ?? json.error?.message ?? "no details"}`);
+  const failure = json;
+  if (status === 401 || failure.error === "invalid_grant") throw new SignedOut("Your Google sign-in has expired.");
+  throw new Error(`Google error ${status}: ${failure.error_description ?? (typeof failure.error === "object" ? failure.error.message : failure.error) ?? "no details"}`);
 }
-
 function requestToken(login, fields) {
   const form = { client_id: login.clientId, client_secret: login.clientSecret, ...fields };
   return send("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: Object.entries(form).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"),
+    body: Object.entries(form).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&")
   });
 }
-
 function saveLogin(login, token) {
   const saved = {
     ...login,
-    refreshToken: token.refresh_token ?? login.refreshToken,
+    refreshToken: token.refresh_token ?? login.refreshToken ?? "",
     accessToken: token.access_token,
-    expiresAt: Date.now() + token.expires_in * 1000,
+    expiresAt: Date.now() + token.expires_in * 1e3
   };
   save(LOGIN, saved);
   return saved;
 }
-
-/** Finishes the sign-in that setup.mjs started, using the values in its QR code. */
 async function signIn({ code, verifier, redirect, id, secret }) {
-  const login = { clientId: id, clientSecret: secret };
+  const login = { clientId: id ?? "", clientSecret: secret ?? "" };
   const token = await requestToken(login, {
-    grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: redirect,
+    grant_type: "authorization_code",
+    code: code ?? "",
+    code_verifier: verifier ?? "",
+    redirect_uri: redirect ?? ""
   });
   saveLogin(login, token);
 }
-
 async function accessToken() {
   const login = load(LOGIN);
   if (!login) throw new SignedOut("Not signed in.");
-  if (login.expiresAt > Date.now() + 60_000) return login.accessToken;
+  if (login.expiresAt > Date.now() + 6e4) return login.accessToken;
   const token = await requestToken(login, { grant_type: "refresh_token", refresh_token: login.refreshToken });
   return saveLogin(login, token).accessToken;
 }
-
-
-// ---------- Data types ----------
-// points: one record per reading. totals: one record per day, added up by Google.
-// `span` is the longest range Google accepts in one request.
-
-const sum = (list) => list.reduce((a, b) => a + b, 0);
-const seconds = (duration) => parseFloat(duration ?? "0");
-const daily = (field, key, read) => ({ kind: "points", field: `${field}.date`, span: 400, read: (p) => ({ [iso(p[key].date)]: read(p[key]) }) });
-const totals = (key, read, span = 90) => ({ kind: "totals", span, read: (p) => (p[key] ? read(p[key]) : null) });
-
-/** A local day and the minutes since its midnight. Google omits its documented civil times, so apply the UTC offset. */
+var sum = (list) => list.reduce((a, b) => a + b, 0);
+var seconds = (duration2) => parseFloat(duration2 ?? "0");
+var num = (value) => typeof value === "number" ? value : null;
+function daily(field, key, read) {
+  return {
+    kind: "points",
+    field: `${field}.date`,
+    span: 400,
+    read: (point) => {
+      const value = point[key];
+      return value ? { [iso(value.date)]: read(value) } : {};
+    }
+  };
+}
+function totals(key, read, span = 90) {
+  return { kind: "totals", span, read: (point) => {
+    const value = point[key];
+    return value ? read(value) : null;
+  } };
+}
+var count = (value) => Number(value ?? 0);
 function localTime(time, offset) {
-  const at = Date.parse(time) + seconds(offset) * 1000;
+  const at = Date.parse(time) + seconds(offset) * 1e3;
   return { day: new Date(at).toISOString().slice(0, 10), at };
 }
-
 function readNight({ sleep }) {
   const asleep = Number(sleep.summary?.minutesAsleep ?? 0);
   if (!asleep) return {};
   const { startTime, startUtcOffset, endTime, endUtcOffset } = sleep.interval;
   const end = localTime(endTime, endUtcOffset);
   const midnight = Date.parse(end.day);
-  const stage = (type) => sum((sleep.summary.stagesSummary ?? []).filter((s) => s.type === type).map((s) => Number(s.minutes ?? 0)));
+  const stage = (type) => sum((sleep.summary?.stagesSummary ?? []).filter((s) => s.type === type).map((s) => Number(s.minutes ?? 0)));
   return {
     [end.day]: {
-      asleep, deep: stage("DEEP"), rem: stage("REM"), light: stage("LIGHT"), awake: stage("AWAKE"),
+      asleep,
+      deep: stage("DEEP"),
+      rem: stage("REM"),
+      light: stage("LIGHT"),
+      awake: stage("AWAKE"),
       // Minutes from the wake-up day's midnight, so an evening bedtime is negative.
       start: Math.round((localTime(startTime, startUtcOffset).at - midnight) / MINUTE),
       end: Math.round((end.at - midnight) / MINUTE),
-      longest: asleep,
-    },
+      longest: asleep
+    }
   };
 }
-
-/** Split nights and naps add up. Bedtime and wake-up come from the longest session. */
 function joinNights(a, b) {
   const main = a.longest >= b.longest ? a : b;
-  const joined = { start: main.start, end: main.end, longest: main.longest };
-  for (const key of ["asleep", "deep", "rem", "light", "awake"]) joined[key] = a[key] + b[key];
-  return joined;
-}
-
-function readFood(log) {
-  if (log.energy?.kcalSum === undefined) return null;
-  const grams = (name) => log.nutrients?.find((n) => n.nutrient === name)?.quantity.gramsSum ?? 0;
   return {
-    kcal: log.energy.kcalSum, carbs: log.totalCarbohydrate?.gramsSum ?? 0, fat: log.totalFat?.gramsSum ?? 0,
-    protein: grams("PROTEIN"), fiber: grams("DIETARY_FIBER"), sugar: grams("SUGAR"), sodium: grams("SODIUM") * 1000, caffeine: grams("CAFFEINE") * 1000,
+    start: main.start,
+    end: main.end,
+    longest: main.longest,
+    asleep: a.asleep + b.asleep,
+    deep: a.deep + b.deep,
+    rem: a.rem + b.rem,
+    light: a.light + b.light,
+    awake: a.awake + b.awake
   };
 }
-
-const TYPES = {
+function readFood(log) {
+  if (log.energy?.kcalSum === void 0) return null;
+  const grams = (name) => log.nutrients?.find((n) => n.nutrient === name)?.quantity.gramsSum ?? 0;
+  return {
+    kcal: log.energy.kcalSum,
+    carbs: log.totalCarbohydrate?.gramsSum ?? 0,
+    fat: log.totalFat?.gramsSum ?? 0,
+    protein: grams("PROTEIN"),
+    fiber: grams("DIETARY_FIBER"),
+    sugar: grams("SUGAR"),
+    sodium: grams("SODIUM") * 1e3,
+    caffeine: grams("CAFFEINE") * 1e3
+  };
+}
+function readWorkout({ exercise: e }) {
+  return {
+    [localTime(e.interval.startTime, e.interval.startUtcOffset).day]: [{
+      name: e.displayName || (e.exerciseType ?? "Workout").toLowerCase().replaceAll("_", " "),
+      minutes: Math.round((e.activeDuration ? seconds(e.activeDuration) * 1e3 : Date.parse(e.interval.endTime) - Date.parse(e.interval.startTime)) / MINUTE)
+    }]
+  };
+}
+var TYPES = {
   sleep: { kind: "points", field: "sleep.interval.civil_end_time", span: 400, read: readNight, join: joinNights },
-  exercise: {
-    kind: "points", field: "exercise.interval.civil_start_time", span: 400,
-    read: ({ exercise: e }) => ({
-      [localTime(e.interval.startTime, e.interval.startUtcOffset).day]: [{
-        name: e.displayName || (e.exerciseType ?? "Workout").toLowerCase().replaceAll("_", " "),
-        minutes: Math.round((e.activeDuration ? seconds(e.activeDuration) * 1000 : Date.parse(e.interval.endTime) - Date.parse(e.interval.startTime)) / MINUTE),
-      }],
-    }),
-    join: (a, b) => [...a, ...b],
-  },
-  "daily-heart-rate-variability": daily("daily_heart_rate_variability", "dailyHeartRateVariability", (v) => v.averageHeartRateVariabilityMilliseconds ?? null),
+  exercise: { kind: "points", field: "exercise.interval.civil_start_time", span: 400, read: readWorkout, join: (a, b) => [...a, ...b] },
+  "daily-heart-rate-variability": daily("daily_heart_rate_variability", "dailyHeartRateVariability", (v) => num(v.averageHeartRateVariabilityMilliseconds)),
   "daily-resting-heart-rate": daily("daily_resting_heart_rate", "dailyRestingHeartRate", (v) => Number(v.beatsPerMinute)),
-  "daily-respiratory-rate": daily("daily_respiratory_rate", "dailyRespiratoryRate", (v) => v.breathsPerMinute ?? null),
-  "daily-oxygen-saturation": daily("daily_oxygen_saturation", "dailyOxygenSaturation", (v) => v.averagePercentage ?? null),
-  "daily-sleep-temperature-derivations": daily("daily_sleep_temperature_derivations", "dailySleepTemperatureDerivations",
-    (v) => (v.nightlyTemperatureCelsius === undefined || v.baselineTemperatureCelsius === undefined ? null : v.nightlyTemperatureCelsius - v.baselineTemperatureCelsius)),
-  "daily-vo2-max": daily("daily_vo2_max", "dailyVo2Max", (v) => v.vo2Max ?? null),
-  steps: totals("steps", (v) => Number(v.countSum ?? 0)),
-  distance: totals("distance", (v) => Number(v.millimetersSum ?? 0) / 1e6),
-  floors: totals("floors", (v) => Number(v.countSum ?? 0)),
+  "daily-respiratory-rate": daily("daily_respiratory_rate", "dailyRespiratoryRate", (v) => num(v.breathsPerMinute)),
+  "daily-oxygen-saturation": daily("daily_oxygen_saturation", "dailyOxygenSaturation", (v) => num(v.averagePercentage)),
+  "daily-sleep-temperature-derivations": daily(
+    "daily_sleep_temperature_derivations",
+    "dailySleepTemperatureDerivations",
+    (v) => {
+      const [nightly, baseline] = [num(v.nightlyTemperatureCelsius), num(v.baselineTemperatureCelsius)];
+      return nightly === null || baseline === null ? null : nightly - baseline;
+    }
+  ),
+  "daily-vo2-max": daily("daily_vo2_max", "dailyVo2Max", (v) => num(v.vo2Max)),
+  steps: totals("steps", (v) => count(v.countSum)),
+  distance: totals("distance", (v) => count(v.millimetersSum) / 1e6),
+  floors: totals("floors", (v) => count(v.countSum)),
   "active-zone-minutes": totals("activeZoneMinutes", (v) => sum(Object.values(v).map(Number))),
-  "active-minutes": totals("activeMinutes", (v) => sum((v.activeMinutesRollupByActivityLevel ?? []).filter((l) => l.activityLevel !== "LIGHT").map((l) => Number(l.activeMinutesSum ?? 0))), 14),
+  "active-minutes": totals("activeMinutes", (v) => sum((v.activeMinutesRollupByActivityLevel ?? []).filter((l) => l.activityLevel !== "LIGHT").map((l) => count(l.activeMinutesSum))), 14),
   "sedentary-period": totals("sedentaryPeriod", (v) => seconds(v.durationSum) / 60),
-  "total-calories": totals("totalCalories", (v) => v.kcalSum ?? null, 14),
-  "active-energy-burned": totals("activeEnergyBurned", (v) => v.kcalSum ?? null),
-  "nutrition-log": totals("nutritionLog", readFood),
-  "hydration-log": totals("hydrationLog", (v) => v.amountConsumed?.millilitersSum ?? null),
-  weight: totals("weight", (v) => (v.weightGramsAvg ? v.weightGramsAvg / 1000 : null)),
-  "body-fat": totals("bodyFat", (v) => v.bodyFatPercentageAvg ?? null),
+  "total-calories": totals("totalCalories", (v) => num(v.kcalSum), 14),
+  "active-energy-burned": totals("activeEnergyBurned", (v) => num(v.kcalSum)),
+  "nutrition-log": totals("nutritionLog", (v) => readFood(v)),
+  "hydration-log": totals("hydrationLog", (v) => num(v.amountConsumed?.millilitersSum)),
+  weight: totals("weight", (v) => {
+    const grams = num(v.weightGramsAvg);
+    return grams ? grams / 1e3 : null;
+  }),
+  "body-fat": totals("bodyFat", (v) => num(v.bodyFatPercentageAvg))
 };
-
-/** Every day of one type from `start` up to, not including, `end`. */
 async function fetchDays(type, start, end, headers) {
-  const { kind, field, span, read, join } = TYPES[type];
+  const spec = TYPES[type];
   const days = {};
   const add = (found) => {
     for (const [day, value] of Object.entries(found)) {
-      if (value !== null) days[day] = join && days[day] ? join(days[day], value) : value;
+      if (value === null || value === void 0) continue;
+      const before = days[day];
+      days[day] = spec.join && before !== void 0 ? spec.join(before, value) : value;
     }
   };
-  for (let from = start; from < end; from = addDays(from, span)) {
-    const to = [addDays(from, span), end].sort()[0];
+  for (let from2 = start; from2 < end; from2 = addDays(from2, spec.span)) {
+    const to = [addDays(from2, spec.span), end].sort()[0];
     let pageToken;
     do {
-      let page;
-      if (kind === "points") {
-        const filter = `${field} >= "${from}" AND ${field} < "${to}"`;
+      if (spec.kind === "points") {
+        const filter = `${spec.field} >= "${from2}" AND ${spec.field} < "${to}"`;
         const next = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "";
-        page = await send(`${HEALTH}/${type}/dataPoints:reconcile?filter=${encodeURIComponent(filter)}${next}`, { headers });
-        for (const point of page.dataPoints ?? []) add(read(point));
+        const page = await send(`${HEALTH}/${type}/dataPoints:reconcile?filter=${encodeURIComponent(filter)}${next}`, { headers });
+        for (const point of page.dataPoints ?? []) add(spec.read(point));
+        pageToken = page.nextPageToken;
       } else {
-        const body = { range: { start: { date: civil(from) }, end: { date: civil(to) } }, ...(pageToken && { pageToken }) };
-        page = await send(`${HEALTH}/${type}/dataPoints:dailyRollUp`, { method: "POST", headers, body: JSON.stringify(body) });
-        for (const point of page.rollupDataPoints ?? []) add({ [iso(point.civilStartTime.date)]: read(point) });
+        const body = { range: { start: { date: civil(from2) }, end: { date: civil(to) } }, ...pageToken && { pageToken } };
+        const page = await send(`${HEALTH}/${type}/dataPoints:dailyRollUp`, { method: "POST", headers, body: JSON.stringify(body) });
+        for (const point of page.rollupDataPoints ?? []) add({ [iso(point.civilStartTime.date)]: spec.read(point) });
+        pageToken = page.nextPageToken;
       }
-      pageToken = page.nextPageToken;
     } while (pageToken);
   }
   return days;
 }
-
-// ---------- History on the phone ----------
-// Each type has its own file, so widgets that refresh together never overwrite each other's data.
-// A file is { since, fetchedAt, days: { "2026-12-21": value } }.
-
-const YEAR = 365;
-const files = {
+var YEAR = 365;
+var files = {
   path(name) {
     const manager = FileManager.local();
     const folder = manager.joinPath(manager.documentsDirectory(), "fitget");
@@ -210,17 +225,18 @@ const files = {
     const path = this.path(name);
     return FileManager.local().fileExists(path) ? JSON.parse(FileManager.local().readString(path)) : null;
   },
-  write(name, value) { FileManager.local().writeString(this.path(name), JSON.stringify(value)); },
+  write(name, value) {
+    FileManager.local().writeString(this.path(name), JSON.stringify(value));
+  }
 };
-
-/**
- * Scriptable's iCloud folder, where the Mac (setup.mjs) leaves fitget/designs.json and, once, fitget/login.json.
- * Null when Scriptable has no iCloud.
- */
-const cloud = {
+var cloud = {
   path(name) {
     let manager;
-    try { manager = FileManager.iCloud(); } catch { return null; }
+    try {
+      manager = FileManager.iCloud();
+    } catch {
+      return null;
+    }
     return manager.joinPath(manager.joinPath(manager.documentsDirectory(), "fitget"), `${name}.json`);
   },
   async read(name) {
@@ -229,25 +245,23 @@ const cloud = {
     await FileManager.iCloud().downloadFileFromiCloud(path);
     return JSON.parse(FileManager.iCloud().readString(path));
   },
-  remove(name) { FileManager.iCloud().remove(this.path(name)); },
+  remove(name) {
+    const path = this.path(name);
+    if (path) FileManager.iCloud().remove(path);
+  }
 };
-
-/** Moves a login the Mac signed in with into this phone's Keychain, and off iCloud. */
 async function adoptLogin() {
   const login = await cloud.read("login").catch(() => null);
   if (!login) return;
   save(LOGIN, login);
   cloud.remove("login");
 }
-
-/** Brings one type up to date. After the first long fetch, only the days since the last one are asked for again. */
 async function syncType(type, { maxAge, back }, headers) {
   const saved = files.read(type);
-  const today = localDay(new Date());
+  const today = localDay(/* @__PURE__ */ new Date());
   const wanted = addDays(today, -back);
-  const enough = saved && saved.since <= wanted;
+  const enough = saved !== null && saved.since <= wanted;
   if (enough && Date.now() - saved.fetchedAt < maxAge) return saved;
-  // Go a week further back than the last fetch, because Google adds and corrects recent days late.
   const start = enough ? [saved.since, addDays(localDay(new Date(saved.fetchedAt)), -7)].sort()[1] : wanted;
   const fresh = await fetchDays(type, start, addDays(today, 1), await headers());
   const kept = Object.entries(saved?.days ?? {}).filter(([day]) => day < start);
@@ -255,77 +269,72 @@ async function syncType(type, { maxAge, back }, headers) {
   files.write(type, history);
   return history;
 }
-
-/** Loads the types a design needs. A type that fails falls back to its saved history. */
 async function loadHistory(types, { maxAge, inWidget }) {
   let token;
   const headers = async () => ({ Authorization: `Bearer ${await (token ??= accessToken())}`, "Content-Type": "application/json" });
   const history = {};
   const problems = [];
   const queue = [...types];
-  // Three at a time keeps a first fetch of a whole year under Google's request limit.
+  const store = (type, value) => {
+    history[type] = value;
+  };
   await Promise.all([1, 2, 3].map(async () => {
-    while (queue.length) {
-      const type = queue.shift();
+    for (let type = queue.shift(); type !== void 0; type = queue.shift()) {
       const saved = files.read(type);
-      // A widget has little time to run, so the full year is only fetched inside the app.
-      const back = inWidget ? (saved ? Math.round((Date.parse(localDay(new Date())) - Date.parse(saved.since)) / DAY) : 28) : YEAR;
+      const back = inWidget ? saved ? Math.round((Date.parse(localDay(/* @__PURE__ */ new Date())) - Date.parse(saved.since)) / DAY) : 28 : YEAR;
       try {
-        history[type] = await syncType(type, { maxAge, back }, headers);
+        store(type, await syncType(type, { maxAge, back }, headers));
       } catch (error) {
         if (error instanceof SignedOut) throw error;
-        problems.push(`${type}: ${error.message}`);
-        if (saved) history[type] = saved;
+        problems.push(`${type}: ${error instanceof Error ? error.message : String(error)}`);
+        if (saved) store(type, saved);
       }
     }
   }));
   if (types.length && !Object.keys(history).length) throw new Error(problems[0]);
   return { history, problems };
 }
-
-// ---------- Metrics ----------
-// at(d, day) returns a number or null. `total` metrics keep growing until the day ends.
-// better: 1 when more is good, -1 when less is good, 0 when neither.
-
-const average = (list) => (list.length ? sum(list) / list.length : null);
-const spread = (list) => Math.sqrt(average(list.map((v) => (v - average(list)) ** 2)));
-const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
-const from = (type, get = (v) => v) => ({ needs: [type], at: (d, day) => { const v = d.raw(type, day); return v === null ? null : get(v); } });
-
-/** How far a day is from the four weeks before it, in standard deviations. */
+var average = (list) => list.length ? sum(list) / list.length : null;
+var spread = (list) => list.length ? Math.sqrt(average(list.map((v) => (v - average(list)) ** 2))) : 0;
+var clamp = (v, low, high) => Math.min(high, Math.max(low, v));
+function from(type, get) {
+  return { needs: [type], at: (d, day) => {
+    const v = d.raw(type, day);
+    return v === null ? null : get ? get(v) : v;
+  } };
+}
 function unusual(d, id, day) {
   const value = d.on(id, day);
   const earlier = d.before(id, day, 28);
   if (value === null || earlier.length < 7) return null;
   return (value - average(earlier)) / Math.max(spread(earlier), Math.abs(average(earlier)) * 0.01, 0.05);
 }
-
-const SLEEP_GOAL = 480;
-const METRICS = {
+var SLEEP_GOAL = 480;
+var METRICS = {
   sleep: { name: "Sleep", icon: "moon.fill", hue: "violet", unit: "duration", goal: SLEEP_GOAL, better: 1, ...from("sleep", (v) => v.asleep) },
   deep: { name: "Deep sleep", icon: "moon.stars.fill", hue: "violet", unit: "duration", goal: 90, better: 1, ...from("sleep", (v) => v.deep) },
   rem: { name: "REM sleep", icon: "sparkles", hue: "violet", unit: "duration", goal: 100, better: 1, ...from("sleep", (v) => v.rem) },
   light: { name: "Light sleep", icon: "moon", hue: "violet", unit: "duration", goal: 240, better: 0, ...from("sleep", (v) => v.light) },
   awake: { name: "Awake at night", icon: "eye.fill", hue: "magenta", unit: "duration", goal: 30, better: -1, ...from("sleep", (v) => v.awake) },
-  efficiency: { name: "Sleep efficiency", icon: "gauge.with.needle", hue: "violet", unit: "%", goal: 90, better: 1, ...from("sleep", (v) => (100 * v.asleep) / (v.asleep + v.awake)) },
+  efficiency: { name: "Sleep efficiency", icon: "gauge.with.needle", hue: "violet", unit: "%", goal: 90, better: 1, ...from("sleep", (v) => 100 * v.asleep / (v.asleep + v.awake)) },
   bedtime: { name: "Bedtime", icon: "bed.double.fill", hue: "violet", unit: "clock", better: 0, ...from("sleep", (v) => v.start) },
   wake: { name: "Wake-up", icon: "sunrise.fill", hue: "yellow", unit: "clock", better: 0, ...from("sleep", (v) => v.end) },
   hrv: { name: "HRV", icon: "waveform.path.ecg", hue: "aqua", unit: "ms", goal: 45, better: 1, ...from("daily-heart-rate-variability") },
   restingHr: { name: "Resting heart rate", short: "Resting HR", icon: "heart.fill", hue: "red", unit: "bpm", goal: 60, better: -1, ...from("daily-resting-heart-rate") },
   breathing: { name: "Breathing rate", short: "Breathing", icon: "lungs.fill", hue: "blue", unit: "/min", decimals: 1, better: 0, ...from("daily-respiratory-rate") },
   spo2: { name: "Blood oxygen", icon: "drop.fill", hue: "red", unit: "%", decimals: 1, better: 1, ...from("daily-oxygen-saturation") },
-  skinTemp: { name: "Skin temperature", short: "Skin temp", icon: "thermometer.medium", hue: "orange", unit: "°C", decimals: 1, signed: true, better: 0, ...from("daily-sleep-temperature-derivations") },
-  vo2max: { name: "VO₂ max", icon: "wind", hue: "green", unit: "", decimals: 1, goal: 45, better: 1, ...from("daily-vo2-max") },
-  steps: { name: "Steps", icon: "figure.walk", hue: "blue", unit: "", goal: 8000, better: 1, total: true, ...from("steps") },
+  skinTemp: { name: "Skin temperature", short: "Skin temp", icon: "thermometer.medium", hue: "orange", unit: "\xB0C", decimals: 1, signed: true, better: 0, ...from("daily-sleep-temperature-derivations") },
+  vo2max: { name: "VO\u2082 max", icon: "wind", hue: "green", unit: "", decimals: 1, goal: 45, better: 1, ...from("daily-vo2-max") },
+  steps: { name: "Steps", icon: "figure.walk", hue: "blue", unit: "", goal: 8e3, better: 1, total: true, ...from("steps") },
   distance: { name: "Distance", icon: "map.fill", hue: "blue", unit: "km", decimals: 1, goal: 6, better: 1, total: true, ...from("distance") },
   floors: { name: "Floors", icon: "figure.stairs", hue: "blue", unit: "", goal: 10, better: 1, total: true, ...from("floors") },
   zone: { name: "Zone minutes", icon: "bolt.heart.fill", hue: "green", unit: "min", goal: 22, better: 1, total: true, ...from("active-zone-minutes") },
   active: { name: "Active minutes", icon: "figure.run", hue: "green", unit: "min", goal: 30, better: 1, total: true, ...from("active-minutes") },
   sitting: { name: "Sitting", icon: "chair.fill", hue: "magenta", unit: "duration", goal: 600, better: -1, total: true, ...from("sedentary-period") },
-  workout: { name: "Workouts", icon: "dumbbell.fill", hue: "green", unit: "min", goal: 30, better: 1, total: true, needs: ["exercise"], at: (d, day) => (d.covers("exercise", day) ? sum((d.raw("exercise", day) ?? []).map((w) => w.minutes)) : null) },
+  workout: { name: "Workouts", icon: "dumbbell.fill", hue: "green", unit: "min", goal: 30, better: 1, total: true, needs: ["exercise"], at: (d, day) => d.covers("exercise", day) ? sum((d.raw("exercise", day) ?? []).map((w) => w.minutes)) : null },
   burned: { name: "Calories burned", short: "Burned", icon: "flame.fill", hue: "red", unit: "kcal", goal: 2400, better: 0, total: true, ...from("total-calories") },
   activeKcal: { name: "Active calories", icon: "flame", hue: "red", unit: "kcal", goal: 500, better: 1, total: true, ...from("active-energy-burned") },
-  eaten: { name: "Calories eaten", short: "Food", icon: "fork.knife", hue: "orange", unit: "kcal", goal: 2000, better: 0, total: true, ...from("nutrition-log", (v) => v.kcal) },
+  eaten: { name: "Calories eaten", short: "Food", icon: "fork.knife", hue: "orange", unit: "kcal", goal: 2e3, better: 0, total: true, ...from("nutrition-log", (v) => v.kcal) },
   protein: { name: "Protein", icon: "fish.fill", hue: "orange", unit: "g", goal: 120, better: 1, total: true, ...from("nutrition-log", (v) => v.protein) },
   carbs: { name: "Carbs", icon: "leaf.fill", hue: "yellow", unit: "g", goal: 230, better: 0, total: true, ...from("nutrition-log", (v) => v.carbs) },
   fat: { name: "Fat", icon: "drop.circle.fill", hue: "magenta", unit: "g", goal: 70, better: 0, total: true, ...from("nutrition-log", (v) => v.fat) },
@@ -333,114 +342,170 @@ const METRICS = {
   sugar: { name: "Sugar", icon: "birthday.cake.fill", hue: "magenta", unit: "g", goal: 50, better: -1, total: true, ...from("nutrition-log", (v) => v.sugar) },
   sodium: { name: "Sodium", icon: "circle.grid.3x3.fill", hue: "blue", unit: "mg", goal: 2300, better: -1, total: true, ...from("nutrition-log", (v) => v.sodium) },
   caffeine: { name: "Caffeine", icon: "cup.and.saucer.fill", hue: "orange", unit: "mg", goal: 400, better: -1, total: true, ...from("nutrition-log", (v) => v.caffeine) },
-  water: { name: "Water", icon: "waterbottle.fill", hue: "blue", unit: "ml", goal: 2000, better: 1, total: true, ...from("hydration-log") },
+  water: { name: "Water", icon: "waterbottle.fill", hue: "blue", unit: "ml", goal: 2e3, better: 1, total: true, ...from("hydration-log") },
   weight: { name: "Weight", icon: "scalemass.fill", hue: "aqua", unit: "kg", decimals: 1, better: 0, ...from("weight") },
   bodyFat: { name: "Body fat", icon: "percent", hue: "aqua", unit: "%", decimals: 1, better: 0, ...from("body-fat") },
   // Worked out here. Google Health doesn't show these.
   balance: {
-    name: "Calorie balance", icon: "plusminus", hue: "orange", unit: "kcal", signed: true, better: 0, total: true, derived: "Calories eaten minus calories burned",
-    needs: ["nutrition-log", "total-calories"], at: (d, day) => { const [i, o] = [d.on("eaten", day), d.on("burned", day)]; return i === null || o === null ? null : i - o; },
+    name: "Calorie balance",
+    icon: "plusminus",
+    hue: "orange",
+    unit: "kcal",
+    signed: true,
+    better: 0,
+    total: true,
+    derived: "Calories eaten minus calories burned",
+    needs: ["nutrition-log", "total-calories"],
+    at: (d, day) => {
+      const [i, o] = [d.on("eaten", day), d.on("burned", day)];
+      return i === null || o === null ? null : i - o;
+    }
   },
   recovery: {
-    name: "Recovery", icon: "battery.100percent", hue: "green", unit: "%", goal: 70, better: 1, derived: "HRV (40%) and resting heart rate (25%) against your last four weeks, plus sleep against 8 hours (35%)",
+    name: "Recovery",
+    icon: "battery.100percent",
+    hue: "green",
+    unit: "%",
+    goal: 70,
+    better: 1,
+    derived: "HRV (40%) and resting heart rate (25%) against your last four weeks, plus sleep against 8 hours (35%)",
     needs: ["sleep", "daily-heart-rate-variability", "daily-resting-heart-rate"],
     at: (d, day) => {
       const [hrv, heart, sleep] = [unusual(d, "hrv", day), unusual(d, "restingHr", day), d.on("sleep", day)];
       if (hrv === null || heart === null || sleep === null) return null;
       const part = (z) => clamp(60 + 20 * z, 0, 100);
-      return 0.4 * part(hrv) + 0.25 * part(-heart) + 0.35 * clamp((100 * sleep) / SLEEP_GOAL, 0, 100);
-    },
+      return 0.4 * part(hrv) + 0.25 * part(-heart) + 0.35 * clamp(100 * sleep / SLEEP_GOAL, 0, 100);
+    }
   },
   debt: {
-    name: "Sleep debt", icon: "hourglass", hue: "magenta", unit: "duration", better: -1, derived: "Sleep missed against 8 hours a night over 14 days, less any extra sleep",
-    needs: ["sleep"], at: (d, day) => { const nights = d.before("sleep", addDays(day, 1), 14); return nights.length < 7 ? null : Math.max(0, sum(nights.map((v) => SLEEP_GOAL - v))); },
+    name: "Sleep debt",
+    icon: "hourglass",
+    hue: "magenta",
+    unit: "duration",
+    better: -1,
+    derived: "Sleep missed against 8 hours a night over 14 days, less any extra sleep",
+    needs: ["sleep"],
+    at: (d, day) => {
+      const nights = d.before("sleep", addDays(day, 1), 14);
+      return nights.length < 7 ? null : Math.max(0, sum(nights.map((v) => SLEEP_GOAL - v)));
+    }
   },
   regularity: {
-    name: "Bedtime drift", icon: "metronome.fill", hue: "violet", unit: "min", better: -1, derived: "How much your bedtime varies over 14 nights (standard deviation)",
-    needs: ["sleep"], at: (d, day) => { const nights = d.before("bedtime", addDays(day, 1), 14); return nights.length < 7 ? null : spread(nights); },
+    name: "Bedtime drift",
+    icon: "metronome.fill",
+    hue: "violet",
+    unit: "min",
+    better: -1,
+    derived: "How much your bedtime varies over 14 nights (standard deviation)",
+    needs: ["sleep"],
+    at: (d, day) => {
+      const nights = d.before("bedtime", addDays(day, 1), 14);
+      return nights.length < 7 ? null : spread(nights);
+    }
   },
   load: {
-    name: "Training load", icon: "chart.line.uptrend.xyaxis", hue: "green", unit: "×", decimals: 2, better: 0, derived: "Average daily zone minutes this week divided by the last four weeks. 1.00 means steady",
-    needs: ["active-zone-minutes"], at: (d, day) => {
+    name: "Training load",
+    icon: "chart.line.uptrend.xyaxis",
+    hue: "green",
+    unit: "\xD7",
+    decimals: 2,
+    better: 0,
+    derived: "Average daily zone minutes this week divided by the last four weeks. 1.00 means steady",
+    needs: ["active-zone-minutes"],
+    at: (d, day) => {
       const month = d.before("zone", day, 28);
-      return month.length < 14 || !average(month) ? null : average(d.before("zone", day, 7)) / average(month);
-    },
-  },
+      return month.length < 14 || !average(month) ? null : (average(d.before("zone", day, 7)) ?? 0) / average(month);
+    }
+  }
 };
-
-/** Everything blocks read: values by metric and day, with gaps as null. */
-class HealthData {
-  constructor(history, today = localDay(new Date())) {
+var HealthData = class {
+  history;
+  today;
+  fetchedAt;
+  cache = {};
+  constructor(history, today = localDay(/* @__PURE__ */ new Date())) {
     this.history = history;
     this.today = today;
-    this.cache = {};
     const times = Object.values(history).map((h) => h.fetchedAt);
     this.fetchedAt = times.length ? Math.min(...times) : Date.now();
   }
-  covers(type, day) { return this.history[type] !== undefined && day >= this.history[type].since; }
-  raw(type, day) { return this.history[type]?.days[day] ?? null; }
-  on(id, day) {
-    const cache = (this.cache[id] ??= {});
-    return day in cache ? cache[day] : (cache[day] = METRICS[id].at(this, day));
+  covers(type, day) {
+    return this.history[type] !== void 0 && day >= this.history[type].since;
   }
-  now(id) { return this.on(id, this.today); }
+  raw(type, day) {
+    return this.history[type]?.days[day] ?? null;
+  }
+  on(id, day) {
+    const cache = this.cache[id] ??= {};
+    const known = cache[day];
+    return known !== void 0 ? known : cache[day] = METRICS[id].at(this, day);
+  }
+  now(id) {
+    return this.on(id, this.today);
+  }
   /** The last n days, oldest first, ending today. */
-  days(n) { return Array.from({ length: n }, (_, i) => addDays(this.today, i - n + 1)); }
-  series(id, n) { return this.days(n).map((day) => this.on(id, day)); }
+  days(n) {
+    return Array.from({ length: n }, (_, i) => addDays(this.today, i - n + 1));
+  }
+  series(id, n) {
+    return this.days(n).map((day) => this.on(id, day));
+  }
   /** Known values in the n days before a day. */
   before(id, day, n) {
     const values = [];
-    for (let i = n; i > 0; i--) { const v = this.on(id, addDays(day, -i)); if (v !== null) values.push(v); }
+    for (let i = n; i > 0; i--) {
+      const v = this.on(id, addDays(day, -i));
+      if (v !== null) values.push(v);
+    }
     return values;
   }
   /** The average of the last n finished days, skipping the last `skip`. */
-  mean(id, n, skip = 0) { return average(this.before(id, addDays(this.today, METRICS[id].total ? -skip : 1 - skip), n)); }
-  usual(id) { const values = this.before(id, this.today, 28); return values.length < 3 ? null : average(values); }
-}
-
-// ---------- Formatting ----------
-
-/** A real minus sign, and none at all on a value that rounds to zero. */
-const minus = (string) => (/[1-9]/.test(string) ? string.replace("-", "−") : string.replace("-", ""));
-const plain = (n, decimals = 0) => minus(n.toLocaleString([], { minimumFractionDigits: decimals, maximumFractionDigits: decimals }));
-const duration = (minutes) => { const m = Math.round(minutes); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`; };
-const clockTime = (minutes) => new Date(2000, 0, 1, 0, Math.round(minutes)).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-const shortName = (id) => METRICS[id].short ?? METRICS[id].name;
-
+  mean(id, n, skip = 0) {
+    return average(this.before(id, addDays(this.today, METRICS[id].total ? -skip : 1 - skip), n));
+  }
+  usual(id) {
+    const values = this.before(id, this.today, 28);
+    return values.length < 3 ? null : average(values);
+  }
+};
+var minus = (string) => /[1-9]/.test(string) ? string.replace("-", "\u2212") : string.replace("-", "");
+var plain = (n, decimals = 0) => minus(n.toLocaleString([], { minimumFractionDigits: decimals, maximumFractionDigits: decimals }));
+var duration = (minutes) => {
+  const m = Math.round(minutes);
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+};
+var clockTime = (minutes) => new Date(2e3, 0, 1, 0, Math.round(minutes)).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+var shortName = (id) => METRICS[id].short ?? METRICS[id].name;
 function format(id, value) {
   const { unit, decimals = 0, signed } = METRICS[id];
-  if (value === null) return "–";
+  if (value === null) return "\u2013";
   if (unit === "duration") return duration(value);
   if (unit === "clock") return clockTime(value);
   const number = `${signed && value > 0 ? "+" : ""}${plain(value, decimals)}`;
-  return unit === "%" || unit === "×" || unit === "/min" ? `${number}${unit}` : unit ? `${number} ${unit}` : number;
+  return unit === "%" || unit === "\xD7" || unit === "/min" ? `${number}${unit}` : unit ? `${number} ${unit}` : number;
 }
-
-/** A difference, such as "+12m" or "−3 ms". Clock times differ by minutes. */
 function difference(id, change) {
   const { unit } = METRICS[id];
   const size = unit === "duration" || unit === "clock" ? duration(Math.abs(change)) : format(id, Math.abs(change)).replace("+", "");
-  return `${!/[1-9]/.test(size) ? "±" : change < 0 ? "−" : "+"}${size}`;
+  return `${!/[1-9]/.test(size) ? "\xB1" : change < 0 ? "\u2212" : "+"}${size}`;
 }
-
-const dayName = (day, weekday = "short") => new Date(`${day}T12:00`).toLocaleDateString([], { weekday });
-const monthName = (day) => new Date(`${day}T12:00`).toLocaleDateString([], { month: "short" });
-
+var dayName = (day, weekday = "short") => (/* @__PURE__ */ new Date(`${day}T12:00`)).toLocaleDateString([], { weekday });
+var monthName = (day) => (/* @__PURE__ */ new Date(`${day}T12:00`)).toLocaleDateString([], { month: "short" });
 function updatedAt(d) {
   const at = new Date(d.fetchedAt);
-  return localDay(at) === d.today
-    ? at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-    : at.toLocaleDateString([], { day: "numeric", month: "short" });
+  return localDay(at) === d.today ? at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : at.toLocaleDateString([], { day: "numeric", month: "short" });
 }
-
-// ---------- Look ----------
-
-const HUES = {
-  violet: ["#6a4ce2", "#9887ef"], aqua: ["#00b894", "#00a888"], orange: ["#f47230", "#e76624"], blue: ["#257de0", "#338ced"],
-  magenta: ["#ee7fac", "#e24d8b"], yellow: ["#f2a600", "#d28e05"], green: ["#008a17", "#0aac23"], red: ["#ec4647", "#eb6263"],
+var HUES = {
+  violet: ["#6a4ce2", "#9887ef"],
+  aqua: ["#00b894", "#00a888"],
+  orange: ["#f47230", "#e76624"],
+  blue: ["#257de0", "#338ced"],
+  magenta: ["#ee7fac", "#e24d8b"],
+  yellow: ["#f2a600", "#d28e05"],
+  green: ["#008a17", "#0aac23"],
+  red: ["#ec4647", "#eb6263"]
 };
-// `mode` fixes light or dark text on backgrounds that don't follow the phone's appearance.
-const THEMES = {
+var THEMES = {
   auto: { name: "Automatic", mode: "auto" },
   black: { name: "Black", mode: "dark", colors: ["#000000", "#000000"] },
   night: { name: "Night", mode: "dark", colors: ["#1c2350", "#0b0d1f"] },
@@ -448,32 +513,28 @@ const THEMES = {
   plum: { name: "Plum", mode: "dark", colors: ["#4a1942", "#1b0a1e"] },
   sand: { name: "Sand", mode: "light", colors: ["#fbf3e4", "#f1dfc4"] },
   sky: { name: "Sky", mode: "light", colors: ["#e4f1ff", "#c3dcf7"] },
-  glass: { name: "Glass", mode: "dark", transparent: true },
+  glass: { name: "Glass", mode: "dark", transparent: true }
 };
-
-let mode = "auto";
+var mode = "auto";
 function tone(light, dark, alpha = 1) {
   if (mode === "auto") return Color.dynamic(new Color(light, alpha), new Color(dark, alpha));
   return new Color(mode === "light" ? light : dark, alpha);
 }
-const ink = () => tone("#191919", "#efefef");
-const muted = () => tone("#5f5f5f", mode === "dark" ? "#c4c4c8" : "#9c9c9c");
-const faint = () => tone("#191919", "#ffffff", mode === "dark" ? 0.12 : 0.07);
-const hue = (name, alpha = 1) => tone(...HUES[name], alpha);
-
+var ink = () => tone("#191919", "#efefef");
+var muted = () => tone("#5f5f5f", mode === "dark" ? "#c4c4c8" : "#9c9c9c");
+var faint = () => tone("#191919", "#ffffff", mode === "dark" ? 0.12 : 0.07);
+var hue = (name, alpha = 1) => tone(...HUES[name], alpha);
 function column(parent) {
   const stack = parent.addStack();
   stack.layoutVertically();
   return stack;
 }
-
 function row(parent, spacing = 0) {
   const stack = parent.addStack();
   stack.centerAlignContent();
   stack.spacing = spacing;
   return stack;
 }
-
 function text(parent, string, font, color = ink()) {
   const label = parent.addText(string);
   label.font = font;
@@ -482,14 +543,12 @@ function text(parent, string, font, color = ink()) {
   label.minimumScaleFactor = 0.6;
   return label;
 }
-const small = (parent, string, color = muted(), size = 11) => text(parent, string, Font.mediumSystemFont(size), color);
-
+var small = (parent, string, color = muted(), size = 11) => text(parent, string, Font.mediumSystemFont(size), color);
 function paragraph(parent, string, size = 12, color = ink(), lines = 0) {
   const label = text(parent, string, Font.mediumSystemFont(size), color);
   label.lineLimit = lines;
   return label;
 }
-
 function icon(parent, name, size, color) {
   const symbol = SFSymbol.named(name);
   symbol.applyFont(Font.semiboldSystemFont(size));
@@ -497,8 +556,6 @@ function icon(parent, name, size, color) {
   image.imageSize = new Size(size + 3, size + 3);
   image.tintColor = color;
 }
-
-/** The icon and name at the top of a block, with an optional note on the right. */
 function heading(b, name, symbol, note) {
   const line = row(b.box, 4);
   icon(line, symbol, 10, b.color());
@@ -507,35 +564,25 @@ function heading(b, name, symbol, note) {
   if (note) small(line, note, muted(), 10);
   return line;
 }
-
-/** "7h 22m" with large digits and smaller units on a shared baseline. */
 function figure(parent, value, size, color = ink()) {
   const line = parent.addStack();
   line.bottomAlignContent();
-  line.size = new Size(0, Math.ceil(size * 1.2)); // SwiftUI shrinks text that shares its height with open spacers
+  line.size = new Size(0, Math.ceil(size * 1.2));
   const unitSize = Math.max(9, Math.round(size * 0.56));
-  value.match(/[+−]?[\d.,:\s  ]*\d|[^\d\s+−]+/g).forEach((part, i) => {
-    const isUnit = !/\d/.test(part) && part !== "–";
+  (value.match(/[+−]?[\d.,:\s  ]*\d|[^\d\s+−]+/g) ?? []).forEach((part, i) => {
+    const isUnit = !/\d/.test(part) && part !== "\u2013";
     if (i) line.addSpacer(isUnit ? 1.5 : size * 0.16);
     const box = line.addStack();
-    // Bottom alignment ignores baselines, so lift the units by the difference.
     if (isUnit) box.setPadding(0, 0, (size - unitSize) * 0.22, 0);
     text(box, part.trim(), Font.semiboldRoundedSystemFont(isUnit ? unitSize : size), isUnit ? muted() : color);
   });
 }
-
-/** A filled pill made from an empty stack. */
 function bar(parent, width, height, color, radius = Math.min(width, height) / 2) {
   const shape = parent.addStack();
   shape.size = new Size(Math.max(width, 1), height);
   shape.backgroundColor = color;
   shape.cornerRadius = radius;
 }
-
-/**
- * A drawing in one hue on a clear ground. iOS keeps its transparency on Tinted and Clear Home Screens,
- * and the tint follows light and dark mode, which pixels alone can't.
- */
 function drawing(parent, width, height, hueName, draw) {
   const context = new DrawContext();
   context.size = new Size(width, height);
@@ -544,7 +591,7 @@ function drawing(parent, width, height, hueName, draw) {
   draw({
     line(points, thickness, alpha = 1) {
       const path = new Path();
-      points.forEach(([x, y], i) => (i ? path.addLine(new Point(x, y)) : path.move(new Point(x, y))));
+      points.forEach(([x, y], i) => i ? path.addLine(new Point(x, y)) : path.move(new Point(x, y)));
       context.addPath(path);
       context.setStrokeColor(hue(hueName, alpha));
       context.setLineWidth(thickness);
@@ -561,30 +608,26 @@ function drawing(parent, width, height, hueName, draw) {
     dot(x, y, r, alpha = 1) {
       context.setFillColor(hue(hueName, alpha));
       context.fillEllipse(new Rect(x - r, y - r, 2 * r, 2 * r));
-    },
+    }
   });
   const image = parent.addImage(context.getImage());
   image.imageSize = new Size(width, height);
   image.tintColor = hue(hueName);
 }
-
 function ring(parent, share, diameter, thickness, color, track = faint()) {
   const stack = parent.addProgress(clamp(share * 100, 0, 100), { style: "circular", progressColor: color, trackColor: track, thickness });
   stack.size = new Size(diameter, diameter);
   stack.centerAlignContent();
   return stack;
 }
-
-// ---------- Charts ----------
-
-/** Splits a range into bars or points: days up to a month, then weeks, then months for a year of bars. */
 function buckets(d, id, range, { months = false } = {}) {
   const days = d.days(range);
   if (range <= 31) return days.map((day) => ({ day, value: d.on(id, day), current: day === d.today, label: dayName(day, "narrow") }));
   const groups = [];
   if (months) {
     for (const day of days) {
-      if (groups[groups.length - 1]?.[0].slice(0, 7) === day.slice(0, 7)) groups[groups.length - 1].push(day);
+      const open = groups[groups.length - 1];
+      if (open?.[0]?.slice(0, 7) === day.slice(0, 7)) open.push(day);
       else groups.push([day]);
     }
     if (groups.length > 12) groups.shift();
@@ -598,7 +641,6 @@ function buckets(d, id, range, { months = false } = {}) {
     return { day: last, value: average(values), current: i === groups.length - 1, label: months ? monthName(last)[0] : "" };
   });
 }
-
 function barChart(parent, list, hueName, width, height, { labels = false, goal } = {}) {
   const plot = height - (labels ? 14 : 0);
   const values = list.map((p) => p.value ?? 0);
@@ -607,10 +649,10 @@ function barChart(parent, list, hueName, width, height, { labels = false, goal }
   const thick = Math.min(24, slot * (list.length > 20 ? 0.72 : 0.68));
   drawing(parent, width, plot, hueName, (pen) => {
     list.forEach(({ value, current }, i) => {
-      const tall = value === null ? 2 : Math.max(2, (value / top) * plot);
+      const tall = value === null ? 2 : Math.max(2, value / top * plot);
       pen.block(i * slot + (slot - thick) / 2, plot - tall, thick, tall, 4, value === null ? 0.15 : current ? 1 : 0.38);
     });
-    if (goal) for (let x = 0; x < width; x += 7) pen.line([[x, plot - (goal / top) * plot + 0.5], [Math.min(width, x + 4), plot - (goal / top) * plot + 0.5]], 1, 0.7);
+    if (goal) for (let x = 0; x < width; x += 7) pen.line([[x, plot - goal / top * plot + 0.5], [Math.min(width, x + 4), plot - goal / top * plot + 0.5]], 1, 0.7);
   });
   if (!labels) return;
   const line = parent.addStack();
@@ -623,42 +665,35 @@ function barChart(parent, list, hueName, width, height, { labels = false, goal }
     box.addSpacer();
   }
 }
-
-/** A line with a shaded band for the usual range. The scale fits the data, so the line shows shape, not size. */
 function lineChart(parent, list, hueName, width, height, { band } = {}) {
   const known = list.map((p) => p.value).filter((v) => v !== null);
   if (known.length < 2) return void small(parent, "Not enough days yet");
   const edges = band ? [...known, ...band] : known;
   const low = Math.min(...edges);
   const span = Math.max(...edges) - low || 1;
-  const x = (i) => 4 + (i / (list.length - 1)) * (width - 8);
+  const x = (i) => 4 + i / (list.length - 1) * (width - 8);
   const y = (v) => 5 + (1 - (v - low) / span) * (height - 10);
   drawing(parent, width, height, hueName, (pen) => {
     if (band) pen.block(0, y(band[1]), width, Math.max(2, y(band[0]) - y(band[1])), 4, 0.16);
-    const points = list.flatMap(({ value }, i) => (value === null ? [] : [[x(i), y(value)]]));
+    const points = list.flatMap(({ value }, i) => value === null ? [] : [[x(i), y(value)]]);
     pen.line(points, 2);
-    pen.dot(...points[points.length - 1], 4);
+    const [lastX, lastY] = points[points.length - 1];
+    pen.dot(lastX, lastY, 4);
   });
 }
-
-/** Average plus or minus one standard deviation over the last 60 days. */
 function usualBand(d, id) {
   const values = d.before(id, d.today, 60);
   return values.length < 10 ? null : [average(values) - spread(values), average(values) + spread(values)];
 }
-
-const STAGES = [["deep", "Deep", 1], ["rem", "REM", 0.6], ["light", "Light", 0.3]];
-
-/** One whole split into parts, stepped in opacity so the parts survive tinted Home Screens. */
+var STAGES = [["deep", "Deep", 1], ["rem", "REM", 0.6], ["light", "Light", 0.3]];
 function splitBar(parent, parts, width, height = 8) {
   const shown = parts.filter((p) => p.value > 0);
   if (!shown.length) return bar(parent, width, height, faint());
   const room = width - 2 * (shown.length - 1);
   const total = sum(shown.map((p) => p.value));
   const line = row(parent, 2);
-  for (const { value, color } of shown) bar(line, Math.max(4, (value / total) * room), height, color);
+  for (const { value, color } of shown) bar(line, Math.max(4, value / total * room), height, color);
 }
-
 function legend(parent, parts) {
   const line = row(parent);
   parts.forEach(({ name, label, color }, i) => {
@@ -670,43 +705,34 @@ function legend(parent, parts) {
     small(line, label, ink(), 10);
   });
 }
-
-/** The fetch time. Tapping it fetches again. */
 function refreshControl(parent, d) {
   const control = row(parent, 3);
   small(control, updatedAt(d), muted(), 10);
   icon(control, "arrow.clockwise", 8, muted());
   control.setAction("Refresh", { id: "refresh" });
 }
-
-// ---------- Blocks ----------
-// draw(b) gets { box, w, h, cols, rows, d, o, color(alpha), hue }. w and h are the points inside the block's padding.
-// sizes are [columns, rows] in grid cells. options name the choices the designer offers.
-
-const ALL = Object.keys(METRICS);
-const WITH_GOAL = ALL.filter((id) => METRICS[id].goal);
-const COUNTABLE = ALL.filter((id) => !["clock"].includes(METRICS[id].unit) && !METRICS[id].signed);
-const RANGES = [7, 14, 30, 90, 365];
-const rangeName = (range) => ({ 7: "7 days", 14: "14 days", 30: "30 days", 90: "3 months", 365: "1 year" })[range];
-
-const metricOption = (value, list = ALL) => ({ kind: "metric", value, list });
-const rangeOption = (value, list = RANGES) => ({ kind: "range", value, list });
-const goalOption = { kind: "goal" };
-
-const goalOf = (o) => o.goal ?? METRICS[o.metric].goal;
-const met = (id, value, goal) => value !== null && (METRICS[id].better < 0 ? value <= goal : value >= goal);
-
-/** Big number with a note under it, or just the note when there is no value. */
+var ALL = Object.keys(METRICS);
+var WITH_GOAL = ALL.filter((id) => METRICS[id].goal);
+var COUNTABLE = ALL.filter((id) => METRICS[id].unit !== "clock" && !METRICS[id].signed);
+var RANGES = [7, 14, 30, 90, 365];
+var rangeName = (range) => ({ 7: "7 days", 14: "14 days", 30: "30 days", 90: "3 months", 365: "1 year" })[range] ?? `${range} days`;
+var metricOption = (value, list = ALL) => ({ kind: "metric", value, list });
+var rangeOption = (value, list = RANGES) => ({ kind: "range", value, list });
+var goalOption = { kind: "goal" };
+var goalOf = (o) => o.goal ?? METRICS[o.metric].goal ?? 1;
+var met = (id, value, goal) => value !== null && (METRICS[id].better < 0 ? value <= goal : value >= goal);
 function reading(b, id, value, size, note) {
   if (value === null) return void small(b.box, "No data yet");
   figure(b.box, format(id, value), size);
   if (note) small(b.box, note, muted(), 10);
 }
-
-const BLOCKS = {
+var BLOCKS = {
   // ----- Any metric -----
   number: {
-    name: "Number", group: "Any metric", about: "Today's value, with your usual next to it", sizes: [[1, 1], [2, 1]],
+    name: "Number",
+    group: "Any metric",
+    about: "Today's value, with your usual next to it",
+    sizes: [[1, 1], [2, 1]],
     options: { metric: metricOption("hrv") },
     draw(b) {
       const { metric } = b.o;
@@ -721,10 +747,13 @@ const BLOCKS = {
       heading(b, shortName(metric), METRICS[metric].icon, usual === null ? null : `Usual ${format(metric, usual)}`);
       b.box.addSpacer();
       reading(b, metric, value, 20);
-    },
+    }
   },
   trend: {
-    name: "Trend line", group: "Any metric", about: "The shape over time, with your usual range shaded", sizes: [[2, 1], [2, 2], [4, 1], [4, 2]],
+    name: "Trend line",
+    group: "Any metric",
+    about: "The shape over time, with your usual range shaded",
+    sizes: [[2, 1], [2, 2], [4, 1], [4, 2]],
     options: { metric: metricOption("hrv"), range: rangeOption(30) },
     draw(b) {
       const { metric, range } = b.o;
@@ -746,10 +775,13 @@ const BLOCKS = {
       reading(b, metric, value, 22);
       b.box.addSpacer();
       lineChart(b.box, list, b.hue, b.w, b.h - 54, { band });
-    },
+    }
   },
   bars: {
-    name: "Bars", group: "Any metric", about: "Days, weeks or months side by side", sizes: [[2, 1], [2, 2], [4, 1], [4, 2]],
+    name: "Bars",
+    group: "Any metric",
+    about: "Days, weeks or months side by side",
+    sizes: [[2, 1], [2, 2], [4, 1], [4, 2]],
     options: { metric: metricOption("steps", COUNTABLE), range: rangeOption(7) },
     draw(b) {
       const { metric, range } = b.o;
@@ -769,11 +801,14 @@ const BLOCKS = {
       b.box.addSpacer(2);
       reading(b, metric, b.d.now(metric), 22);
       b.box.addSpacer();
-      barChart(b.box, list, b.hue, b.w, b.h - 54, { labels: range === 7 || range === 365 || (range === 14 && b.cols === 4) });
-    },
+      barChart(b.box, list, b.hue, b.w, b.h - 54, { labels: range === 7 || range === 365 || range === 14 && b.cols === 4 });
+    }
   },
   goal: {
-    name: "Goal ring", group: "Any metric", about: "How close today is to your goal", sizes: [[1, 1], [2, 1], [2, 2]],
+    name: "Goal ring",
+    group: "Any metric",
+    about: "How close today is to your goal",
+    sizes: [[1, 1], [2, 1], [2, 2]],
     options: { metric: metricOption("steps", WITH_GOAL), goal: goalOption },
     draw(b) {
       const { metric } = b.o;
@@ -781,15 +816,18 @@ const BLOCKS = {
       const value = b.d.now(metric);
       const share = value === null ? 0 : value / goal;
       if (b.cols === 1 || b.rows === 2) {
-        const side = b.cols === 1 ? Math.min(b.w, b.h) : Math.min(b.w, b.h - 34);
-        if (b.rows === 2) { heading(b, shortName(metric), METRICS[metric].icon); b.box.addSpacer(); }
-        const line = row(b.box);
-        line.size = new Size(b.w, side);
-        line.addSpacer();
-        const inside = ring(line, share, side - 4, b.cols === 1 ? 5 : 9, b.color());
-        if (b.cols === 1) icon(inside, METRICS[metric].icon, 14, b.color());
-        else figure(inside, `${Math.round(share * 100)}%`, 20);
-        line.addSpacer();
+        const side2 = b.cols === 1 ? Math.min(b.w, b.h) : Math.min(b.w, b.h - 34);
+        if (b.rows === 2) {
+          heading(b, shortName(metric), METRICS[metric].icon);
+          b.box.addSpacer();
+        }
+        const line2 = row(b.box);
+        line2.size = new Size(b.w, side2);
+        line2.addSpacer();
+        const inside2 = ring(line2, share, side2 - 4, b.cols === 1 ? 5 : 9, b.color());
+        if (b.cols === 1) icon(inside2, METRICS[metric].icon, 14, b.color());
+        else figure(inside2, `${Math.round(share * 100)}%`, 20);
+        line2.addSpacer();
         if (b.rows === 1) return;
         b.box.addSpacer();
         const foot = row(b.box);
@@ -804,17 +842,20 @@ const BLOCKS = {
       small(side, shortName(metric));
       figure(side, format(metric, value), 18);
       small(side, `of ${format(metric, goal)}`, muted(), 10);
-    },
+    }
   },
   calendar: {
-    name: "Calendar", group: "Any metric", about: "Months at a glance. Stronger color is a higher value", sizes: [[2, 2], [4, 1], [4, 2]],
+    name: "Calendar",
+    group: "Any metric",
+    about: "Months at a glance. Stronger color is a higher value",
+    sizes: [[2, 2], [4, 1], [4, 2]],
     options: { metric: metricOption("steps") },
     draw(b) {
       const { metric } = b.o;
       const plot = b.h - 20;
       const cell = plot / 7;
       const weeks = Math.floor((b.w + 2) / cell);
-      const weekday = (new Date(`${b.d.today}T12:00`).getDay() + 6) % 7;
+      const weekday = ((/* @__PURE__ */ new Date(`${b.d.today}T12:00`)).getDay() + 6) % 7;
       const days = b.d.days((weeks - 1) * 7 + weekday + 1);
       const values = days.map((day) => b.d.on(metric, day));
       const known = values.filter((v) => v !== null).sort((x, y) => x - y);
@@ -823,21 +864,27 @@ const BLOCKS = {
       drawing(b.box, b.w, plot, b.hue, (pen) => {
         const inset = (b.w - weeks * cell) / 2;
         values.forEach((value, i) => {
-          // Steps by rank, so one extreme day doesn't wash out the rest.
-          const step = value === null ? 0.08 : [0.25, 0.45, 0.7, 1][Math.min(3, Math.floor((4 * known.indexOf(value)) / known.length))];
-          pen.block(inset + Math.floor(i / 7) * cell, (i % 7) * cell, cell - 2, cell - 2, 3, step);
+          const step = value === null ? 0.08 : [0.25, 0.45, 0.7, 1][Math.min(3, Math.floor(4 * known.indexOf(value) / known.length))];
+          pen.block(inset + Math.floor(i / 7) * cell, i % 7 * cell, cell - 2, cell - 2, 3, step);
         });
       });
-    },
+    }
   },
   compare: {
-    name: "Then and now", group: "Any metric", about: "This period against the one before it", sizes: [[2, 1], [2, 2]],
+    name: "Then and now",
+    group: "Any metric",
+    about: "This period against the one before it",
+    sizes: [[2, 1], [2, 2]],
     options: { metric: metricOption("steps", COUNTABLE), range: rangeOption(7, [7, 30, 90]) },
     draw(b) {
       const { metric, range } = b.o;
       const now = b.d.mean(metric, range);
       const before = b.d.mean(metric, range, range);
-      if (now === null || before === null) { heading(b, shortName(metric), METRICS[metric].icon); b.box.addSpacer(); return void small(b.box, "Not enough days yet"); }
+      if (now === null || before === null) {
+        heading(b, shortName(metric), METRICS[metric].icon);
+        b.box.addSpacer();
+        return void small(b.box, "Not enough days yet");
+      }
       heading(b, shortName(metric), METRICS[metric].icon, b.rows === 2 ? "Daily average" : `${rangeName(range)}`);
       b.box.addSpacer();
       if (b.rows === 1) {
@@ -856,13 +903,16 @@ const BLOCKS = {
         line.addSpacer();
         small(line, format(metric, value), ink(), 10);
         b.box.addSpacer(2);
-        bar(b.box, Math.max(4, (value / top) * b.w), 7, b.color(alpha));
+        bar(b.box, Math.max(4, value / top * b.w), 7, b.color(alpha));
         b.box.addSpacer(5);
       }
-    },
+    }
   },
   records: {
-    name: "Range", group: "Any metric", about: "Your lowest, average and highest day", sizes: [[2, 1], [2, 2], [4, 1]],
+    name: "Range",
+    group: "Any metric",
+    about: "Your lowest, average and highest day",
+    sizes: [[2, 1], [2, 2], [4, 1]],
     options: { metric: metricOption("restingHr"), range: rangeOption(90) },
     draw(b) {
       const { metric, range } = b.o;
@@ -888,35 +938,40 @@ const BLOCKS = {
         line.addSpacer();
         figure(line, format(metric, value), 18);
       });
-    },
+    }
   },
   streak: {
-    name: "Streak", group: "Any metric", about: "Days in a row at your goal", sizes: [[1, 1], [2, 1], [4, 1]],
+    name: "Streak",
+    group: "Any metric",
+    about: "Days in a row at your goal",
+    sizes: [[1, 1], [2, 1], [4, 1]],
     options: { metric: metricOption("steps", WITH_GOAL), goal: goalOption },
     draw(b) {
       const { metric } = b.o;
       const goal = goalOf(b.o);
       const hit = (day) => met(metric, b.d.on(metric, day), goal);
-      // A day that is still running can add to the streak but not break it.
-      let count = hit(b.d.today) ? 1 : 0;
-      for (let i = 1; hit(addDays(b.d.today, -i)); i++) count++;
+      let count2 = hit(b.d.today) ? 1 : 0;
+      for (let i = 1; hit(addDays(b.d.today, -i)); i++) count2++;
       if (b.cols === 1) {
         icon(b.box, METRICS[metric].icon, 12, b.color());
         b.box.addSpacer();
-        figure(b.box, `${count} d`, 18);
+        figure(b.box, `${count2} d`, 18);
         return void small(b.box, "Streak", muted(), 9);
       }
       heading(b, `${shortName(metric)} streak`, "flame.fill", `Goal ${format(metric, goal)}`);
       b.box.addSpacer();
       const line = row(b.box);
-      figure(line, `${count} ${count === 1 ? "day" : "days"}`, 20);
+      figure(line, `${count2} ${count2 === 1 ? "day" : "days"}`, 20);
       line.addSpacer();
       const days = b.d.days(b.cols === 4 ? 21 : 7);
       drawing(line, days.length * 8, 8, b.hue, (pen) => days.forEach((day, i) => pen.dot(i * 8 + 4, 4, 3, hit(day) ? 1 : 0.2)));
-    },
+    }
   },
   weekdays: {
-    name: "Weekday pattern", group: "Any metric", about: "Your average Monday to Sunday", sizes: [[2, 2], [4, 1], [4, 2]],
+    name: "Weekday pattern",
+    group: "Any metric",
+    about: "Your average Monday to Sunday",
+    sizes: [[2, 2], [4, 1], [4, 2]],
     options: { metric: metricOption("steps", COUNTABLE), range: rangeOption(90, [30, 90, 365]) },
     draw(b) {
       const { metric, range } = b.o;
@@ -924,27 +979,32 @@ const BLOCKS = {
       for (let i = 1; i <= range; i++) {
         const day = addDays(b.d.today, -i);
         const value = b.d.on(metric, day);
-        if (value !== null) groups[(new Date(`${day}T12:00`).getDay() + 6) % 7].push(value);
+        if (value !== null) groups[((/* @__PURE__ */ new Date(`${day}T12:00`)).getDay() + 6) % 7].push(value);
       }
       const means = groups.map(average);
       const best = means.indexOf(Math.max(...means.filter((v) => v !== null)));
-      // 1 January 2024 was a Monday.
-      const list = means.map((value, i) => ({ value, current: i === best, label: dayName(`2024-01-0${i + 1}`, "narrow") }));
+      const list = means.map((value, i) => ({ day: `2024-01-0${i + 1}`, value, current: i === best, label: dayName(`2024-01-0${i + 1}`, "narrow") }));
       heading(b, shortName(metric), METRICS[metric].icon, rangeName(range));
-      if (best < 0) { b.box.addSpacer(); return void small(b.box, "No data yet"); }
+      if (best < 0) {
+        b.box.addSpacer();
+        return void small(b.box, "No data yet");
+      }
       if (b.rows === 2) {
         b.box.addSpacer(3);
         paragraph(b.box, `${dayName(`2024-01-0${best + 1}`, "long")} is highest`, 13, ink(), 1);
-        small(b.box, `${format(metric, means[best])} on average`, muted(), 10);
+        small(b.box, `${format(metric, means[best] ?? null)} on average`, muted(), 10);
       }
       b.box.addSpacer();
       barChart(b.box, list, b.hue, b.w, b.h - (b.rows === 2 ? 56 : 20), { labels: true });
-    },
+    }
   },
   table: {
-    name: "Long view", group: "Dashboards", about: "Several metrics across today, a week, a month and longer", sizes: [[4, 2], [4, 4]],
+    name: "Long view",
+    group: "Dashboards",
+    about: "Several metrics across today, a week, a month and longer",
+    sizes: [[4, 2], [4, 4]],
     options: { set: { kind: "choice", value: "Overview", list: ["Overview", "Sleep", "Body", "Activity", "Food"] } },
-    needs: ({ set }) => TABLES[set],
+    needs: ({ set }) => TABLES[set] ?? [],
     draw(b) {
       const ids = TABLES[b.o.set].slice(0, b.rows === 4 ? 9 : 5);
       const name = b.w * 0.3;
@@ -962,16 +1022,24 @@ const BLOCKS = {
           text(box, value, first ? Font.mediumSystemFont(10) : i ? Font.regularRoundedSystemFont(12) : Font.semiboldRoundedSystemFont(12), first || i ? muted() : ink());
         });
       };
-      line((head) => small(head, b.o.set, ink(), 11), ["Today", "7 d", "30 d", "1 y"], true);
+      line((head) => void small(head, b.o.set, ink(), 11), ["Today", "7 d", "30 d", "1 y"], true);
       for (const id of ids) {
         b.box.addSpacer();
-        line((head) => { icon(head, METRICS[id].icon, 9, hue(METRICS[id].hue)); small(head, shortName(id), ink(), 11); },
-          [b.d.now(id), ...[7, 30, 365].map((n) => b.d.mean(id, n))].map((v) => (METRICS[id].unit === "kcal" || METRICS[id].unit === "ml" ? (v === null ? "–" : format(id, v).split(" ")[0]) : format(id, v))));
+        line(
+          (head) => {
+            icon(head, METRICS[id].icon, 9, hue(METRICS[id].hue));
+            small(head, shortName(id), ink(), 11);
+          },
+          [b.d.now(id), ...[7, 30, 365].map((n) => b.d.mean(id, n))].map((v) => METRICS[id].unit === "kcal" || METRICS[id].unit === "ml" ? v === null ? "\u2013" : format(id, v).split(" ")[0] : format(id, v))
+        );
       }
-    },
+    }
   },
   changes: {
-    name: "What changed", group: "Dashboards", about: "The biggest shifts this week against your last month", sizes: [[2, 2], [4, 2]],
+    name: "What changed",
+    group: "Dashboards",
+    about: "The biggest shifts this week against your last month",
+    sizes: [[2, 2], [4, 2]],
     needs: () => CHANGE_METRICS,
     draw(b) {
       const found = CHANGE_METRICS.flatMap((id) => {
@@ -981,7 +1049,10 @@ const BLOCKS = {
         return [{ id, change: week - average(month), size: Math.abs(week - average(month)) / Math.max(spread(month), 1e-6) }];
       }).sort((x, y) => y.size - x.size);
       heading({ ...b, color: muted }, "What changed", "arrow.up.arrow.down", b.cols === 4 ? "This week against the 4 before" : null);
-      if (!found.length) { b.box.addSpacer(); return void small(b.box, "Needs two weeks of data"); }
+      if (!found.length) {
+        b.box.addSpacer();
+        return void small(b.box, "Needs two weeks of data");
+      }
       for (const { id, change } of found.slice(0, b.cols === 4 ? 4 : 3)) {
         b.box.addSpacer();
         const line = row(b.box, 5);
@@ -990,13 +1061,18 @@ const BLOCKS = {
         line.addSpacer();
         text(line, difference(id, change), Font.semiboldRoundedSystemFont(14));
       }
-    },
+    }
   },
   link: {
-    name: "Connection", group: "Dashboards", about: "Does one thing go with another? Compares your high and low days", sizes: [[2, 2], [4, 1], [4, 2]],
+    name: "Connection",
+    group: "Dashboards",
+    about: "Does one thing go with another? Compares your high and low days",
+    sizes: [[2, 2], [4, 1], [4, 2]],
     options: {
-      metric: metricOption("steps"), other: metricOption("sleep"),
-      when: { kind: "choice", value: "Next day", list: ["Same day", "Next day"] }, range: rangeOption(90, [30, 90, 365]),
+      metric: metricOption("steps"),
+      other: metricOption("sleep"),
+      when: { kind: "choice", value: "Next day", list: ["Same day", "Next day"] },
+      range: rangeOption(90, [30, 90, 365])
     },
     draw(b) {
       const { metric, other, when, range } = b.o;
@@ -1006,13 +1082,13 @@ const BLOCKS = {
         const [x, y] = [b.d.on(metric, day), b.d.on(other, when === "Next day" ? addDays(day, 1) : day)];
         if (x !== null && y !== null) pairs.push([x, y]);
       }
-      heading(b, `${shortName(metric)} → ${shortName(other)}`, "link", b.cols === 4 ? rangeName(range) : null);
+      heading(b, `${shortName(metric)} \u2192 ${shortName(other)}`, "link", b.cols === 4 ? rangeName(range) : null);
       b.box.addSpacer();
       if (pairs.length < 14) return void small(b.box, "Needs 14 matching days");
       const middle = pairs.map(([x]) => x).sort((x, y) => x - y)[Math.floor(pairs.length / 2)];
       const high = average(pairs.filter(([x]) => x >= middle).map(([, y]) => y));
       const low = average(pairs.filter(([x]) => x < middle).map(([, y]) => y));
-      if (low === null) return void small(b.box, "Every day is the same");
+      if (low === null || high === null) return void small(b.box, "Every day is the same");
       const after = when === "Next day" ? "after" : "on";
       const sentence = `${difference(other, high - low)} ${shortName(other).toLowerCase().replace("hrv", "HRV")} ${after} days with ${format(metric, middle)} or more ${shortName(metric).toLowerCase()}`;
       if (b.rows === 1) return void paragraph(b.box, sentence, 13, ink(), 2);
@@ -1022,12 +1098,15 @@ const BLOCKS = {
       b.box.addSpacer();
       if (b.cols === 4) small(b.box, `${format(other, high)} against ${format(other, low)}. A pattern in ${pairs.length} days, not proof of a cause.`, muted(), 9);
       else small(b.box, `${pairs.length} days compared`, muted(), 9);
-    },
+    }
   },
-
   // ----- Sleep -----
   today: {
-    name: "Today", group: "Dashboards", about: "Sleep, HRV and food in one small block", sizes: [[2, 2]], plain: true,
+    name: "Today",
+    group: "Dashboards",
+    about: "Sleep, HRV and food in one small block",
+    sizes: [[2, 2]],
+    plain: true,
     needs: () => ["sleep", "hrv", "eaten"],
     draw(b) {
       const top = heading(b, "Sleep", METRICS.sleep.icon);
@@ -1046,16 +1125,20 @@ const BLOCKS = {
         else figure(line, format(id, b.d.now(id)), 16);
         if (id === "hrv") b.box.addSpacer(3);
       }
-    },
+    }
   },
   sleep: {
-    name: "Last night", group: "Sleep", about: "Time asleep and your sleep stages", sizes: [[2, 2], [4, 2]], plain: true,
+    name: "Last night",
+    group: "Sleep",
+    about: "Time asleep and your sleep stages",
+    sizes: [[2, 2], [4, 2]],
+    plain: true,
     needs: () => ["sleep"],
     draw(b) {
       const top = heading(b, "Sleep", METRICS.sleep.icon);
       refreshControl(top, b.d);
       const sleep = b.d.now("sleep");
-      const show = (parent, size) => (sleep === null ? small(parent, "No sleep yet", muted(), 17) : figure(parent, duration(sleep), size));
+      const show = (parent, size) => sleep === null ? small(parent, "No sleep yet", muted(), 17) : figure(parent, duration(sleep), size);
       b.box.addSpacer();
       if (b.cols === 4) {
         const line = row(b.box);
@@ -1069,10 +1152,13 @@ const BLOCKS = {
       if (sleep === null) return;
       b.box.addSpacer(6);
       legend(b.box, b.cols === 4 ? parts : parts.slice(0, 2));
-    },
+    }
   },
   schedule: {
-    name: "Sleep schedule", group: "Sleep", about: "When you slept each night this week", sizes: [[2, 2], [4, 2]],
+    name: "Sleep schedule",
+    group: "Sleep",
+    about: "When you slept each night this week",
+    sizes: [[2, 2], [4, 2]],
     needs: () => ["bedtime", "wake"],
     draw(b) {
       const nights = b.d.days(7).map((day) => ({ day, start: b.d.on("bedtime", day), end: b.d.on("wake", day) }));
@@ -1095,7 +1181,7 @@ const BLOCKS = {
       const wide = b.w - labelWidth;
       drawing(line, wide, plot, b.hue, (pen) => nights.forEach(({ start, end, day }, i) => {
         if (start === null) return;
-        const x = (m) => ((m - first) / (last - first)) * wide;
+        const x = (m) => (m - first) / (last - first) * wide;
         const thick = Math.min(10, plot / 7 - 3);
         pen.block(x(start), (i + 0.5) * (plot / 7) - thick / 2, x(end) - x(start), thick, thick / 2, day === b.d.today ? 1 : 0.4);
       }));
@@ -1104,10 +1190,13 @@ const BLOCKS = {
       small(foot, clockTime(first), muted(), 9);
       foot.addSpacer();
       small(foot, clockTime(last), muted(), 9);
-    },
+    }
   },
   debt: {
-    name: "Sleep debt", group: "Sleep", about: "Sleep you've missed in two weeks", sizes: [[2, 1], [2, 2]],
+    name: "Sleep debt",
+    group: "Sleep",
+    about: "Sleep you've missed in two weeks",
+    sizes: [[2, 1], [2, 2]],
     needs: () => ["debt", "sleep"],
     draw(b) {
       const debt = b.d.now("debt");
@@ -1119,45 +1208,52 @@ const BLOCKS = {
       small(b.box, debt < 60 ? "You're caught up" : `Short of ${duration(SLEEP_GOAL)} a night`, muted(), 10);
       b.box.addSpacer();
       barChart(b.box, buckets(b.d, "sleep", 14), b.hue, b.w, b.h - 64, { goal: SLEEP_GOAL });
-    },
+    }
   },
   tonight: {
-    name: "Bedtime tonight", group: "Sleep", about: "When to sleep to get 8 hours and pay back some debt", sizes: [[2, 1]],
+    name: "Bedtime tonight",
+    group: "Sleep",
+    about: "When to sleep to get 8 hours and pay back some debt",
+    sizes: [[2, 1]],
     needs: () => ["wake", "debt", "efficiency"],
     draw(b) {
       const wake = average(b.d.before("wake", addDays(b.d.today, 1), 14));
       heading(b, "Tonight", "bed.double.fill", wake === null ? null : `Up ${clockTime(Math.round(wake / 5) * 5)}`);
       b.box.addSpacer();
       if (wake === null) return void small(b.box, "No sleep yet");
-      // Pay back a tenth of the debt a night, at most 45 minutes, and allow for time awake in bed.
       const extra = Math.min(45, (b.d.now("debt") ?? 0) / 10);
       const inBed = (SLEEP_GOAL + extra) / ((b.d.mean("efficiency", 14) ?? 92) / 100);
       figure(b.box, clockTime(Math.round((wake - inBed) / 5) * 5), 20);
-    },
+    }
   },
   regularity: {
-    name: "Bedtime regularity", group: "Sleep", about: "How steady your bedtime is", sizes: [[2, 1], [2, 2]],
+    name: "Bedtime regularity",
+    group: "Sleep",
+    about: "How steady your bedtime is",
+    sizes: [[2, 1], [2, 2]],
     needs: () => ["regularity", "bedtime"],
     draw(b) {
       const value = b.d.now("regularity");
       heading(b, "Bedtime drift", METRICS.regularity.icon, "14 nights");
       b.box.addSpacer();
       if (value === null) return void small(b.box, "Needs 7 nights");
-      figure(b.box, `±${Math.round(value)} min`, b.rows === 2 ? 26 : 20);
+      figure(b.box, `\xB1${Math.round(value)} min`, b.rows === 2 ? 26 : 20);
       if (b.rows === 1) return;
-      small(b.box, `Around ${clockTime(average(b.d.before("bedtime", addDays(b.d.today, 1), 14)))}`, muted(), 10);
+      small(b.box, `Around ${clockTime(average(b.d.before("bedtime", addDays(b.d.today, 1), 14)) ?? 0)}`, muted(), 10);
       b.box.addSpacer();
       lineChart(b.box, buckets(b.d, "bedtime", 14), b.hue, b.w, b.h - 64);
-    },
+    }
   },
-
   // ----- Body -----
   recovery: {
-    name: "Recovery", group: "Body", about: "HRV, resting heart rate and sleep in one score, made by fitget", sizes: [[2, 1], [2, 2]],
+    name: "Recovery",
+    group: "Body",
+    about: "HRV, resting heart rate and sleep in one score, made by fitget",
+    sizes: [[2, 1], [2, 2]],
     needs: () => ["recovery", "hrv", "restingHr", "sleep"],
     draw(b) {
       const exact = b.d.now("recovery");
-      const score = exact === null ? null : Math.round(exact); // so the word always matches the number shown
+      const score = exact === null ? null : Math.round(exact);
       if (score === null) {
         heading(b, "Recovery", METRICS.recovery.icon);
         b.box.addSpacer();
@@ -1165,10 +1261,10 @@ const BLOCKS = {
       }
       const word = score >= 67 ? "Good to go" : score >= 45 ? "Steady day" : "Take it easy";
       if (b.rows === 1) {
-        const line = row(b.box, 10);
-        const inside = ring(line, score / 100, b.h - 2, 6, b.color());
-        text(inside, `${score}`, Font.semiboldRoundedSystemFont(15));
-        const side = column(line);
+        const line2 = row(b.box, 10);
+        const inside2 = ring(line2, score / 100, b.h - 2, 6, b.color());
+        text(inside2, `${score}`, Font.semiboldRoundedSystemFont(15));
+        const side = column(line2);
         small(side, "Recovery");
         return void paragraph(side, word, 14, ink(), 1);
       }
@@ -1184,10 +1280,13 @@ const BLOCKS = {
       foot.addSpacer();
       small(foot, word, ink(), 12);
       foot.addSpacer();
-    },
+    }
   },
   signals: {
-    name: "Body signals", group: "Body", about: "Which vitals are outside your usual range today", sizes: [[2, 2], [4, 1], [4, 2]],
+    name: "Body signals",
+    group: "Body",
+    about: "Which vitals are outside your usual range today",
+    sizes: [[2, 2], [4, 1], [4, 2]],
     needs: () => SIGNALS,
     draw(b) {
       const list = SIGNALS.map((id) => ({ id, value: b.d.now(id), z: unusual(b.d, id, b.d.today) }));
@@ -1203,7 +1302,7 @@ const BLOCKS = {
       const plot = (parent, { z }, width) => drawing(parent, width, 10, b.hue, (pen) => {
         pen.block(0, 3, width, 4, 2, 0.15);
         pen.block(width * 0.25, 3, width * 0.5, 4, 2, 0.35);
-        if (z !== null) pen.dot(clamp(width / 2 + (z / 6) * width, 5, width - 5), 5, 5, 1);
+        if (z !== null) pen.dot(clamp(width / 2 + z / 6 * width, 5, width - 5), 5, 5, 1);
       });
       if (b.rows === 1) {
         const line = row(b.box);
@@ -1220,38 +1319,47 @@ const BLOCKS = {
         const line = row(b.box);
         small(line, shortName(s.id), muted(), 10);
         line.addSpacer();
-        if (b.cols === 4) { small(line, format(s.id, s.value), ink(), 11); line.addSpacer(8); }
+        if (b.cols === 4) {
+          small(line, format(s.id, s.value), ink(), 11);
+          line.addSpacer(8);
+        }
         plot(line, s, b.w * 0.42);
         if (s !== list[list.length - 1]) b.box.addSpacer();
       }
-    },
+    }
   },
   weight: {
-    name: "Weight trend", group: "Body", about: "Smoothed weight and how fast it's moving", sizes: [[2, 2], [4, 2]],
-    options: { range: rangeOption(90, [30, 90, 365]) }, needs: () => ["weight"],
+    name: "Weight trend",
+    group: "Body",
+    about: "Smoothed weight and how fast it's moving",
+    sizes: [[2, 2], [4, 2]],
+    options: { range: rangeOption(90, [30, 90, 365]) },
+    needs: () => ["weight"],
     draw(b) {
-      // Start a month early so the average has settled by the first day shown.
       const days = b.d.days(b.o.range + 30);
       let smooth = null;
       const list = days.map((day) => {
         const value = b.d.on("weight", day);
         if (value !== null) smooth = smooth === null ? value : smooth + 0.2 * (value - smooth);
-        return { value: value === null ? null : smooth };
+        return { day, value: value === null ? null : smooth, current: false, label: "" };
       }).slice(30);
       const known = list.map((p) => p.value).filter((v) => v !== null);
       heading(b, "Weight", METRICS.weight.icon, rangeName(b.o.range));
       b.box.addSpacer(2);
       if (known.length < 2) return void small(b.box, "Needs 2 weigh-ins");
       figure(b.box, format("weight", smooth), 22);
-      small(b.box, `${difference("weight", ((smooth - known[0]) / b.o.range) * 7)} a week`, muted(), 10);
+      small(b.box, `${difference("weight", ((smooth ?? 0) - known[0]) / b.o.range * 7)} a week`, muted(), 10);
       b.box.addSpacer();
       lineChart(b.box, list, b.hue, b.w, b.h - 64);
-    },
+    }
   },
-
   // ----- Activity -----
   rings: {
-    name: "Three rings", group: "Activity", about: "Three goals side by side", sizes: [[2, 1], [4, 1], [4, 2]], plain: true,
+    name: "Three rings",
+    group: "Activity",
+    about: "Three goals side by side",
+    sizes: [[2, 1], [4, 1], [4, 2]],
+    plain: true,
     options: { metric: metricOption("steps", WITH_GOAL), second: metricOption("zone", WITH_GOAL), third: metricOption("sleep", WITH_GOAL) },
     draw(b) {
       const ids = [b.o.metric, b.o.second, b.o.third];
@@ -1263,7 +1371,7 @@ const BLOCKS = {
         if (i) line.addSpacer();
         const value = b.d.now(id);
         const part = b.rows === 2 ? column(line) : row(line, 6);
-        const inside = ring(part, value === null ? 0 : value / METRICS[id].goal, side, b.rows === 2 ? 9 : 5, hue(METRICS[id].hue));
+        const inside = ring(part, value === null ? 0 : value / (METRICS[id].goal ?? 1), side, b.rows === 2 ? 9 : 5, hue(METRICS[id].hue));
         icon(inside, METRICS[id].icon, b.rows === 2 ? 22 : 13, hue(METRICS[id].hue));
         if (b.cols === 2) return;
         if (b.rows === 2) part.addSpacer(5);
@@ -1272,38 +1380,47 @@ const BLOCKS = {
         text(words, format(id, value), Font.semiboldRoundedSystemFont(13));
         small(words, shortName(id), muted(), 10);
       });
-    },
+    }
   },
   load: {
-    name: "Training load", group: "Activity", about: "This week's effort against your last month", sizes: [[2, 1], [2, 2]],
+    name: "Training load",
+    group: "Activity",
+    about: "This week's effort against your last month",
+    sizes: [[2, 1], [2, 2]],
     needs: () => ["load", "zone"],
     draw(b) {
-      const load = b.d.now("load");
+      const load2 = b.d.now("load");
       heading(b, "Training load", METRICS.load.icon);
       b.box.addSpacer();
-      if (load === null) return void small(b.box, "Needs 2 weeks of activity");
-      const word = load > 1.3 ? "Building fast" : load < 0.8 ? "Easing off" : "Steady";
+      if (load2 === null) return void small(b.box, "Needs 2 weeks of activity");
+      const word = load2 > 1.3 ? "Building fast" : load2 < 0.8 ? "Easing off" : "Steady";
       if (b.rows === 1) {
         const line = b.box.addStack();
         line.bottomAlignContent();
-        figure(line, format("load", load), 20);
+        figure(line, format("load", load2), 20);
         line.addSpacer();
         return void small(line, word);
       }
-      figure(b.box, format("load", load), 26);
-      small(b.box, `${word}. 1.00× is your month`, muted(), 10);
+      figure(b.box, format("load", load2), 26);
+      small(b.box, `${word}. 1.00\xD7 is your month`, muted(), 10);
       b.box.addSpacer();
       barChart(b.box, buckets(b.d, "zone", 30), b.hue, b.w, b.h - 64);
-    },
+    }
   },
   workouts: {
-    name: "Recent workouts", group: "Activity", about: "What you did and for how long", sizes: [[2, 1], [2, 2], [4, 2]],
+    name: "Recent workouts",
+    group: "Activity",
+    about: "What you did and for how long",
+    sizes: [[2, 1], [2, 2], [4, 2]],
     needs: () => ["workout"],
     draw(b) {
       const list = b.d.days(60).reverse().flatMap((day) => (b.d.raw("exercise", day) ?? []).map((w) => ({ ...w, day })));
       const week = sum(b.d.days(7).map((day) => b.d.on("workout", day) ?? 0));
       heading(b, "Workouts", METRICS.workout.icon, b.cols === 4 ? `${duration(week)} in 7 days` : `7 d ${duration(week)}`);
-      if (!list.length) { b.box.addSpacer(); return void small(b.box, "None in 60 days"); }
+      if (!list.length) {
+        b.box.addSpacer();
+        return void small(b.box, "None in 60 days");
+      }
       for (const { name, minutes, day } of list.slice(0, b.rows === 1 ? 1 : 3)) {
         b.box.addSpacer();
         const line = row(b.box);
@@ -1313,21 +1430,22 @@ const BLOCKS = {
         line.addSpacer();
         figure(line, duration(minutes), 14);
       }
-    },
+    }
   },
-
   // ----- Food -----
   macros: {
-    name: "Macros", group: "Food", about: "Calories and the protein, carb and fat split", sizes: [[2, 1], [2, 2], [4, 1]],
-    options: { goal: { kind: "number", value: METRICS.eaten.goal, unit: "kcal" } }, needs: () => ["eaten"],
+    name: "Macros",
+    group: "Food",
+    about: "Calories and the protein, carb and fat split",
+    sizes: [[2, 1], [2, 2], [4, 1]],
+    options: { goal: { kind: "number", value: METRICS.eaten.goal, unit: "kcal" } },
+    needs: () => ["eaten"],
     draw(b) {
       const food = b.d.raw("nutrition-log", b.d.today);
       heading(b, "Food", METRICS.eaten.icon, food ? `Goal ${plain(b.o.goal)}` : null);
       b.box.addSpacer();
       if (!food) return void small(b.box, "No food logged");
-      // Calories per gram: protein 4, carbs 4, fat 9.
-      const parts = [["Protein", food.protein, 4, 1], ["Carbs", food.carbs, 4, 0.6], ["Fat", food.fat, 9, 0.3]]
-        .map(([name, grams, energy, alpha]) => ({ name, value: grams * energy, label: `${plain(grams)} g`, color: b.color(alpha) }));
+      const parts = [["Protein", food.protein, 4, 1], ["Carbs", food.carbs, 4, 0.6], ["Fat", food.fat, 9, 0.3]].map(([name, grams, energy, alpha]) => ({ name, value: grams * energy, label: `${plain(grams)} g`, color: b.color(alpha) }));
       figure(b.box, `${plain(food.kcal)} kcal`, b.rows === 2 ? 26 : 18);
       b.box.addSpacer(b.rows === 2 ? null : 4);
       splitBar(b.box, parts, b.w, b.rows === 2 ? 8 : 5);
@@ -1340,10 +1458,13 @@ const BLOCKS = {
         line.addSpacer();
         small(line, label, ink());
       }
-    },
+    }
   },
   energy: {
-    name: "Energy balance", group: "Food", about: "Eaten against burned, day by day", sizes: [[2, 1], [2, 2], [4, 2]],
+    name: "Energy balance",
+    group: "Food",
+    about: "Eaten against burned, day by day",
+    sizes: [[2, 1], [2, 2], [4, 2]],
     needs: () => ["balance", "eaten", "burned"],
     draw(b) {
       const mean = b.d.mean("balance", 7);
@@ -1369,14 +1490,17 @@ const BLOCKS = {
         pen.block(0, plot / 2 - 0.5, b.w, 1, 0, 0.4);
         values.forEach((value, i) => {
           if (value === null) return;
-          const tall = Math.max(2, (Math.abs(value) / top) * (plot / 2 - 2));
+          const tall = Math.max(2, Math.abs(value) / top * (plot / 2 - 2));
           pen.block(i * slot + slot * 0.18, value > 0 ? plot / 2 - 1 - tall : plot / 2 + 1, slot * 0.64, tall, 3, days[i] === b.d.today ? 1 : 0.45);
         });
       });
-    },
+    }
   },
   proteinWeight: {
-    name: "Protein by weight", group: "Food", about: "Grams of protein for each kilogram you weigh", sizes: [[2, 1]],
+    name: "Protein by weight",
+    group: "Food",
+    about: "Grams of protein for each kilogram you weigh",
+    sizes: [[2, 1]],
     needs: () => ["protein", "weight"],
     draw(b) {
       const weight = b.d.before("weight", addDays(b.d.today, 1), 90).pop() ?? null;
@@ -1385,74 +1509,75 @@ const BLOCKS = {
       b.box.addSpacer();
       if (weight === null || protein === null) return void small(b.box, weight === null ? "Needs your weight" : "No food logged");
       figure(b.box, `${plain(protein / weight, 1)} g/kg`, 20);
-    },
+    }
   },
-
   // ----- Extras -----
   updated: {
-    name: "Refresh", group: "Extras", about: "When data was last fetched. Tap it to fetch again", sizes: [[1, 1], [2, 1]], plain: true,
+    name: "Refresh",
+    group: "Extras",
+    about: "When data was last fetched. Tap it to fetch again",
+    sizes: [[1, 1], [2, 1]],
+    plain: true,
     needs: () => [],
     draw(b) {
       b.box.addSpacer();
       refreshControl(b.box, b.d);
       b.box.addSpacer();
-    },
-  },
+    }
+  }
 };
-
-const TABLES = {
+var TABLES = {
   Overview: ["sleep", "hrv", "restingHr", "steps", "eaten", "recovery", "zone", "burned", "weight"],
   Sleep: ["sleep", "deep", "rem", "efficiency", "debt", "bedtime", "wake", "awake", "regularity"],
   Body: ["recovery", "hrv", "restingHr", "breathing", "spo2", "skinTemp", "vo2max", "weight", "bodyFat"],
   Activity: ["steps", "zone", "active", "distance", "load", "workout", "burned", "floors", "sitting"],
-  Food: ["eaten", "protein", "carbs", "fat", "balance", "fiber", "sugar", "water", "caffeine"],
+  Food: ["eaten", "protein", "carbs", "fat", "balance", "fiber", "sugar", "water", "caffeine"]
 };
-const CHANGE_METRICS = ["sleep", "deep", "hrv", "restingHr", "steps", "zone", "eaten", "protein", "bedtime"];
-const SIGNALS = ["hrv", "restingHr", "breathing", "skinTemp", "spo2"];
-
-/** An item's options with defaults filled in. */
+var CHANGE_METRICS = ["sleep", "deep", "hrv", "restingHr", "steps", "zone", "eaten", "protein", "bedtime"];
+var SIGNALS = ["hrv", "restingHr", "breathing", "skinTemp", "spo2"];
 function optionsOf({ block, options = {} }) {
-  return Object.fromEntries(Object.entries(BLOCKS[block].options ?? {}).flatMap(([key, { value }]) => (options[key] ?? value) === undefined ? [] : [[key, options[key] ?? value]])
-    .concat(options.color ? [["color", options.color]] : []));
+  const chosen = options;
+  const values = Object.entries(BLOCKS[block].options ?? {}).flatMap(([key, { value }]) => {
+    const v = chosen[key] ?? value;
+    return v === void 0 ? [] : [[key, v]];
+  });
+  return Object.fromEntries(options.color ? [...values, ["color", options.color]] : values);
 }
-
-function metricsOf(item) {
-  const block = BLOCKS[item.block];
-  const o = optionsOf(item);
-  return [...(block.needs?.(o) ?? []), ...Object.entries(block.options ?? {}).filter(([, { kind }]) => kind === "metric").map(([key]) => o[key])];
+function metricsOf(item2) {
+  const block = BLOCKS[item2.block];
+  const o = optionsOf(item2);
+  const picked = Object.entries(block.options ?? {}).filter(([, { kind }]) => kind === "metric").map(([key]) => o[key]);
+  return [...block.needs?.(o) ?? [], ...picked];
 }
-const typesFor = (design) => [...new Set(design.items.flatMap(metricsOf).flatMap((id) => METRICS[id].needs))];
-
-const BLOCK_HUES = { today: "violet", sleep: "violet", schedule: "violet", debt: "magenta", tonight: "violet", regularity: "violet", recovery: "green", signals: "aqua", weight: "aqua", load: "green", workouts: "green", macros: "orange", energy: "orange", proteinWeight: "orange", link: "blue" };
-function hueOf(item) {
-  const o = optionsOf(item);
-  return o.color ?? BLOCK_HUES[item.block] ?? (o.metric ? METRICS[o.metric].hue : "violet");
+var typesFor = (design) => [...new Set(design.items.flatMap(metricsOf).flatMap((id) => METRICS[id].needs))];
+var BLOCK_HUES = { today: "violet", sleep: "violet", schedule: "violet", debt: "magenta", tonight: "violet", regularity: "violet", recovery: "green", signals: "aqua", weight: "aqua", load: "green", workouts: "green", macros: "orange", energy: "orange", proteinWeight: "orange", link: "blue" };
+function hueOf(item2) {
+  const o = optionsOf(item2);
+  return o.color ?? BLOCK_HUES[item2.block] ?? (o.metric ? METRICS[o.metric].hue : "violet");
 }
-
-// ---------- Designs ----------
-
-const SIZES = { small: { cols: 2, rows: 2 }, medium: { cols: 4, rows: 2 }, large: { cols: 4, rows: 4 } };
-const item = (block, x, y, w, h, options) => ({ block, x, y, w, h, ...(options && { options }) });
-const DEFAULTS = {
+var SIZES = { small: { cols: 2, rows: 2 }, medium: { cols: 4, rows: 2 }, large: { cols: 4, rows: 4 } };
+var item = (block, x, y, w, h, options) => ({ block, x, y, w, h, ...options && { options } });
+var DEFAULTS = {
   small: { name: "Today", size: "small", theme: "auto", items: [item("today", 0, 0, 2, 2)] },
   medium: { name: "Today", size: "medium", theme: "auto", items: [item("sleep", 0, 0, 2, 2), item("number", 2, 0, 2, 1, { metric: "hrv" }), item("macros", 2, 1, 2, 1)] },
   large: {
-    name: "Today", size: "large", theme: "auto",
-    items: [item("sleep", 0, 0, 4, 2), item("trend", 0, 2, 2, 1, { metric: "hrv" }), item("macros", 2, 2, 2, 1), item("trend", 0, 3, 2, 1, { metric: "restingHr" }), item("goal", 2, 3, 2, 1, { metric: "steps" })],
-  },
+    name: "Today",
+    size: "large",
+    theme: "auto",
+    items: [item("sleep", 0, 0, 4, 2), item("trend", 0, 2, 2, 1, { metric: "hrv" }), item("macros", 2, 2, 2, 1), item("trend", 0, 3, 2, 1, { metric: "restingHr" }), item("goal", 2, 3, 2, 1, { metric: "steps" })]
+  }
 };
-
-/** Throws a sentence for the person when a design can't be drawn. */
-function checkDesign(design) {
+function checkDesign(input) {
+  const design = input;
   const grid = SIZES[design?.size];
   if (!grid || !Array.isArray(design.items) || typeof design.name !== "string") throw new Error("This isn't a fitget design.");
-  const taken = new Set();
+  const taken = /* @__PURE__ */ new Set();
   for (const it of design.items) {
     const block = BLOCKS[it.block];
     if (!block || !block.sizes.some(([w, h]) => w === it.w && h === it.h)) throw new Error("This design needs a newer fitget script. Copy the latest one from the designer.");
     for (const [key, option] of Object.entries(block.options ?? {})) {
       const value = it.options?.[key];
-      if (value !== undefined && (option.list ? !option.list.includes(value) : !(Number.isFinite(value) && value > 0))) throw new Error("This design has a setting this fitget script doesn't know.");
+      if (value !== void 0 && (option.list ? !option.list.includes(value) : !(typeof value === "number" && Number.isFinite(value) && value > 0))) throw new Error("This design has a setting this fitget script doesn't know.");
     }
     if (it.options?.color && !HUES[it.options.color]) throw new Error("This design has a color this fitget script doesn't know.");
     for (let x = it.x; x < it.x + it.w; x++) {
@@ -1465,29 +1590,20 @@ function checkDesign(design) {
   if (!THEMES[design.theme]) design.theme = "auto";
   return design;
 }
-
-const GAP = 8;
-const PADDING = 14;
-/** Widget sizes in points by screen width, from Apple's guidelines. Screens in between round down. */
+var GAP = 8;
+var PADDING = 14;
 function widgetSize(size) {
   const { width, height } = Device.screenSize();
   const screen = Math.min(width, height);
   const [short, wide, tall] = screen >= 428 ? [170, 364, 382] : screen >= 390 ? [158, 338, 354] : screen >= 375 ? [155, 329, 345] : [141, 292, 311];
   return { small: [short, short], medium: [wide, short], large: [wide, tall] }[size];
 }
-
-/** Points covered by an area of grid cells, with the gaps inside it. */
 function areaSize(size, { w, h }) {
   const { cols, rows } = SIZES[size];
   const [width, height] = widgetSize(size);
-  const cell = (length, count) => (length - 2 * PADDING - (count - 1) * GAP) / count;
+  const cell = (length, count2) => (length - 2 * PADDING - (count2 - 1) * GAP) / count2;
   return new Size(w * cell(width, cols) + (w - 1) * GAP, h * cell(height, rows) + (h - 1) * GAP);
 }
-
-/**
- * Scriptable can only nest rows and columns, so cut the grid along any line that no block crosses,
- * and again inside each part, until every part is one block or empty.
- */
 function split(items, area) {
   const inside = items.filter((i) => i.x < area.x + area.w && i.x + i.w > area.x && i.y < area.y + area.h && i.y + i.h > area.y);
   if (!inside.length) return { area };
@@ -1497,13 +1613,12 @@ function split(items, area) {
     for (let at = area[start] + 1; at < area[start] + area[size]; at++) if (!inside.some((i) => i[start] < at && i[start] + i[size] > at)) cuts.push(at);
     if (cuts.length === 1) continue;
     cuts.push(area[start] + area[size]);
-    return { area, axis, parts: cuts.slice(0, -1).map((from, n) => split(inside, { ...area, [start]: from, [size]: cuts[n + 1] - from })) };
+    return { area, axis, parts: cuts.slice(0, -1).map((from2, n) => split(inside, { ...area, [start]: from2, [size]: cuts[n + 1] - from2 })) };
   }
   throw new Error("Blocks in this design interlock. Move one of them.");
 }
-
 function drawDesign(design, d) {
-  const theme = THEMES[design.theme];
+  const theme = THEMES[design.theme] ?? THEMES.auto;
   mode = theme.mode;
   const widget = new ListWidget();
   if (theme.transparent) widget.backgroundStyle = "transparent";
@@ -1514,9 +1629,7 @@ function drawDesign(design, d) {
     widget.backgroundGradient = gradient;
   } else widget.backgroundColor = tone("#ffffff", "#191919");
   widget.setPadding(PADDING, PADDING, PADDING, PADDING);
-
   const { cols, rows } = SIZES[design.size];
-
   const place = (parent, node) => {
     const box = parent.addStack();
     box.size = areaSize(design.size, node.area);
@@ -1531,11 +1644,10 @@ function drawDesign(design, d) {
   place(widget, split(design.items, { x: 0, y: 0, w: cols, h: rows }));
   return widget;
 }
-
 function drawBlock(box, it, d) {
   const block = BLOCKS[it.block];
-  const pad = block.plain ? 2 : it.w === 1 ? 8 : 10;
-  const [vertical, horizontal] = [block.plain ? 1 : 8, pad];
+  const pad2 = block.plain ? 2 : it.w === 1 ? 8 : 10;
+  const [vertical, horizontal] = [block.plain ? 1 : 8, pad2];
   box.layoutVertically();
   box.setPadding(vertical, horizontal, vertical, horizontal);
   if (!block.plain) {
@@ -1544,15 +1656,19 @@ function drawBlock(box, it, d) {
   }
   const name = hueOf(it);
   block.draw({
-    box, d, o: optionsOf(it), cols: it.w, rows: it.h, hue: name, color: (alpha) => hue(name, alpha),
-    w: box.size.width - 2 * horizontal, h: box.size.height - 2 * vertical,
+    box,
+    d,
+    o: optionsOf(it),
+    cols: it.w,
+    rows: it.h,
+    hue: name,
+    color: (alpha) => hue(name, alpha),
+    w: box.size.width - 2 * horizontal,
+    h: box.size.height - 2 * vertical
   });
 }
-
-// ---------- Lock Screen ----------
-
-const LOCK_METRICS = ["sleep", "hrv", "eaten"];
-const LOCK = {
+var LOCK_METRICS = ["sleep", "hrv", "eaten"];
+var LOCK = {
   accessoryRectangular(widget, d) {
     for (const id of LOCK_METRICS) {
       const line = row(widget, 5);
@@ -1571,14 +1687,13 @@ const LOCK = {
       line.addSpacer();
     };
     centered((line) => icon(line, METRICS.sleep.icon, 11, Color.white()));
-    centered((line) => text(line, sleep === null ? "–" : `${Math.floor(sleep / 60)}:${pad(sleep % 60)}`, Font.semiboldRoundedSystemFont(17), Color.white()));
+    centered((line) => text(line, sleep === null ? "\u2013" : `${Math.floor(sleep / 60)}:${pad(sleep % 60)}`, Font.semiboldRoundedSystemFont(17), Color.white()));
   },
   accessoryInline(widget, d) {
     widget.addImage(SFSymbol.named(METRICS.sleep.icon).image);
-    widget.addText(`${format("sleep", d.now("sleep"))} · ${format("hrv", d.now("hrv"))}`);
-  },
+    widget.addText(`${format("sleep", d.now("sleep"))} \xB7 ${format("hrv", d.now("hrv"))}`);
+  }
 };
-
 function messageWidget(symbol, message) {
   mode = "auto";
   const widget = new ListWidget();
@@ -1592,22 +1707,19 @@ function messageWidget(symbol, message) {
   paragraph(widget, message, 13, lock ? Color.white() : ink());
   return widget;
 }
-
-// ---------- Running on the phone ----------
-
-const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
-const sameDesign = (a, b) => a.size === b.size && sameName(a.name, b.name);
-
-/** Designs added on this phone, then the ones the Mac sent through iCloud, which win a name clash and count as newer. */
+var sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+var sameDesign = (a, b) => a.size === b.size && sameName(a.name, b.name);
 async function savedDesigns() {
-  const sent = ((await cloud.read("designs").catch(() => null)) ?? []).flatMap((design) => {
-    try { return [checkDesign(design)]; } catch { return []; }
+  const sent = (await cloud.read("designs").catch(() => null) ?? []).flatMap((design) => {
+    try {
+      return [checkDesign(design)];
+    } catch {
+      return [];
+    }
   });
   const here = files.read("designs") ?? [];
   return [...here.filter((design) => !sent.some((other) => sameDesign(design, other))), ...sent];
 }
-
-/** The design named in the widget's Parameter, or the newest saved one of its size, or the built-in one. */
 function chooseDesign(designs, family, parameter) {
   const fits = designs.filter((design) => design.size === family);
   if (parameter) {
@@ -1617,73 +1729,67 @@ function chooseDesign(designs, family, parameter) {
   }
   return fits[fits.length - 1] ?? DEFAULTS[family] ?? DEFAULTS.large;
 }
-
 async function runInWidget() {
-  const family = config.widgetFamily;
+  const family = config.widgetFamily ?? "large";
   const maxAge = args.widgetAction?.id === "refresh" ? 0 : 5 * MINUTE;
   let widget;
   try {
     const lock = LOCK[family];
     await adoptLogin();
-    const design = lock ? null : chooseDesign(await savedDesigns(), family, args.widgetParameter);
-    const types = lock ? [...new Set(LOCK_METRICS.flatMap((id) => METRICS[id].needs))] : typesFor(design);
-    const { history } = await loadHistory(types, { maxAge, inWidget: true });
-    const d = new HealthData(history);
-    if (lock) lock((widget = new ListWidget()), d);
-    else widget = drawDesign(design, d);
+    if (lock) {
+      const { history } = await loadHistory([...new Set(LOCK_METRICS.flatMap((id) => METRICS[id].needs))], { maxAge, inWidget: true });
+      lock(widget = new ListWidget(), new HealthData(history));
+    } else {
+      const design = chooseDesign(await savedDesigns(), family, args.widgetParameter);
+      const { history } = await loadHistory(typesFor(design), { maxAge, inWidget: true });
+      widget = drawDesign(design, new HealthData(history));
+    }
   } catch (error) {
-    widget = error instanceof SignedOut ? messageWidget("person.crop.circle.badge.exclamationmark", "Sign in again from your Mac")
-      : /design/.test(error.message) ? messageWidget("questionmark.square.dashed", error.message)
-      : messageWidget("wifi.slash", "Can't reach Google Health");
+    const message = error instanceof Error ? error.message : String(error);
+    widget = error instanceof SignedOut ? messageWidget("person.crop.circle.badge.exclamationmark", "Sign in again from your Mac") : /design/.test(message) ? messageWidget("questionmark.square.dashed", message) : messageWidget("wifi.slash", "Can't reach Google Health");
   }
   widget.url = `${URLScheme.forRunningScript()}?show=today`;
   widget.refreshAfterDate = new Date(Date.now() + 30 * MINUTE);
   Script.setWidget(widget);
 }
-
-function ask(heading, message, actions = []) {
+function ask(heading2, message, actions = []) {
   const alert = new Alert();
-  alert.title = heading;
+  alert.title = heading2;
   alert.message = message;
   actions.forEach((action) => alert.addAction(action));
   alert.addCancelAction("Close");
   return alert.presentAlert();
 }
-
 function parseLink(link) {
   const query = /^scriptable:\/\/\/run\/[^?]+\?(.+)$/.exec((link ?? "").trim())?.[1];
   return query ? Object.fromEntries(query.split("&").map((pair) => pair.split("=").map(decodeURIComponent))) : {};
 }
-
-/** Lists instead of named fields keep the QR code small enough to scan. */
-const packDesign = ({ name, size, theme, items }) => [name, size, theme, items.map(({ block, x, y, w, h, options }) => [block, x, y, w, h, ...(options ? [options] : [])])];
-const unpackDesign = ([name, size, theme, items]) => ({ name, size, theme, items: items.map(([block, x, y, w, h, options]) => ({ block, x, y, w, h, ...(options && { options }) })) });
-
-/** Designs travel as base64url JSON. */
+var packDesign = ({ name, size, theme, items }) => [name, size, theme, items.map(({ block, x, y, w, h, options }) => options ? [block, x, y, w, h, options] : [block, x, y, w, h])];
+var unpackDesign = ([name, size, theme, items]) => ({ name, size, theme, items: items.map(([block, x, y, w, h, options]) => ({ block, x, y, w, h, ...options && { options } })) });
 function readDesign(encoded) {
   const base64 = encoded.replaceAll("-", "+").replaceAll("_", "/");
   let design;
   try {
-    design = unpackDesign(JSON.parse(Data.fromBase64String(base64 + "=".repeat((4 - (base64.length % 4)) % 4)).toRawString()));
+    design = unpackDesign(JSON.parse(Data.fromBase64String(base64 + "=".repeat((4 - base64.length % 4) % 4)).toRawString()));
   } catch {
     throw new Error("The design link is incomplete. Copy or scan it again.");
   }
   return checkDesign(design);
 }
-
 async function showDesign(design) {
   const { history, problems } = await loadHistory(typesFor(design), { maxAge: MINUTE, inWidget: false });
   if (problems.length) await ask("Some data is missing", problems.join("\n"));
-  await drawDesign(design, new HealthData(history))[{ small: "presentSmall", medium: "presentMedium", large: "presentLarge" }[design.size]]();
+  const widget = drawDesign(design, new HealthData(history));
+  await { small: () => widget.presentSmall(), medium: () => widget.presentMedium(), large: () => widget.presentLarge() }[design.size]();
 }
-
-/** Puts this phone's history on the clipboard, so the designer can preview with real numbers. */
 async function copyHistory() {
   const { history, problems } = await loadHistory(Object.keys(TYPES), { maxAge: 60 * MINUTE, inWidget: false });
   Pasteboard.copy(JSON.stringify({ fitgetHistory: 1, history }));
-  await ask("Your data is copied", `Paste it into the designer on your Mac. It's your health data, so don't paste it anywhere else.${problems.length ? `\n\nNot available:\n${problems.join("\n")}` : ""}`);
-}
+  await ask("Your data is copied", `Paste it into the designer on your Mac. It's your health data, so don't paste it anywhere else.${problems.length ? `
 
+Not available:
+${problems.join("\n")}` : ""}`);
+}
 async function runInApp() {
   await adoptLogin();
   let link = args.queryParameters ?? {};
@@ -1691,13 +1797,13 @@ async function runInApp() {
     const choice = await ask("Sign in to fitget", "On your Mac, run npm start in the fitget folder and choose Sign in with Google. If it showed you a QR code, scan it or copy its link and paste it here.", ["Paste link"]);
     if (choice === -1) return;
     link = parseLink(Pasteboard.paste());
-    if (!link.code && !link.design) return void (await ask("No sign-in link found", "Copy the link from the page on your Mac and try again."));
+    if (!link.code && !link.design) return void await ask("No sign-in link found", "Copy the link from the page on your Mac and try again.");
   }
   if (link.code) {
     try {
       await signIn(link);
     } catch (error) {
-      return void (await ask("Sign-in didn't work", error instanceof SignedOut ? "The QR code works once and expires quickly. Sign in again on your Mac for a new one." : error.message));
+      return void await ask("Sign-in didn't work", error instanceof SignedOut ? "The QR code works once and expires quickly. Sign in again on your Mac for a new one." : error instanceof Error ? error.message : String(error));
     }
     return showDesign(DEFAULTS.large);
   }
@@ -1708,20 +1814,17 @@ async function runInApp() {
       ...designs.map((design) => ({ label: `${design.name} (${design.size})`, run: () => showDesign(design) })),
       { label: "Today (built in)", run: () => showDesign(DEFAULTS.large) },
       { label: "Paste a design link", run: pasteDesign },
-      { label: "Copy my data for the designer", run: copyHistory },
+      { label: "Copy my data for the designer", run: copyHistory }
     ];
     const choice = await ask("fitget", "Pick a design to preview it.", actions.map((a) => a.label));
     return actions[choice]?.run();
   }
   return addDesign(link.design);
 }
-
 async function pasteDesign() {
   const { design } = parseLink(Pasteboard.paste());
   return design ? addDesign(design) : ask("No design link found", "In the designer, choose Send to iPhone, then Copy link.");
 }
-
-/** Saving a design under a name that exists at that size replaces it. */
 async function addDesign(encoded) {
   const design = readDesign(encoded);
   const others = (files.read("designs") ?? []).filter((saved) => !sameDesign(saved, design));
@@ -1730,7 +1833,6 @@ async function addDesign(encoded) {
   await ask(`"${design.name}" is saved`, `Add a ${design.size} Scriptable widget and set its Script to fitget. It shows your newest ${design.size} design.${signedIn ? "" : "\n\nfitget isn't signed in to Google yet. On your Mac, run npm start in the fitget folder and choose Sign in with Google."}`);
   if (signedIn) await showDesign(design);
 }
-
 if (typeof fitgetHost === "function") {
   fitgetHost({ METRICS, BLOCKS, SIZES, THEMES, HUES, TYPES, DEFAULTS, HealthData, addDays, localDay, GAP, PADDING, split, checkDesign, drawDesign, drawBlock, areaSize, widgetSize, packDesign, unpackDesign, optionsOf, hueOf, typesFor, format, rangeName, shortName });
 } else {
@@ -1738,7 +1840,7 @@ if (typeof fitgetHost === "function") {
     await (config.runsInWidget ? runInWidget() : runInApp());
   } catch (error) {
     if (config.runsInWidget) throw error;
-    await ask("Something went wrong", error instanceof SignedOut ? `${error.message} On your Mac, run npm start in the fitget folder and choose Sign in with Google.` : error.message);
+    await ask("Something went wrong", error instanceof SignedOut ? `${error.message} On your Mac, run npm start in the fitget folder and choose Sign in with Google.` : error instanceof Error ? error.message : String(error));
   }
   Script.complete();
 }

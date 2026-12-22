@@ -82,8 +82,11 @@ The designer runs the same `fitget.js` that the phone runs, on a stand-in for Sc
 
 ## Develop
 
-- `npm test` runs the tests against `fitget.js` and against its one-line build.
-- `npm run build` writes `fitget.min.js` and `designer/engine.js`. Run it after every change to `fitget.js`.
+The engine's source is [`src/fitget.ts`](src/fitget.ts), in strict TypeScript. [`src/scriptable.d.ts`](src/scriptable.d.ts) lists the part of Scriptable it may use.
+
+- `npm run build` writes `fitget.js`, `fitget.min.js` and `designer/engine.js` from `src/`. Run it after every change there, and commit what it writes.
+- `npm run typecheck` checks `src/` with the TypeScript compiler.
+- `npm test` runs the tests with Vitest, against `fitget.js` and against its one-line build.
 - `npm run preview` draws every block with SwiftUI into `test/previews/`. It needs Xcode's command-line tools.
 - `npm run size` checks that `fitget.min.js` stays under its 80 KB budget.
 

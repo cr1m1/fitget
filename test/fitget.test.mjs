@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 import { encode, engine, google, login, night, run, sampleHistory, texts } from "./run.mjs";
 
 const api = await engine();

@@ -18,11 +18,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run typecheck
       - run: npm run build
       - name: Built files match the source
         run: |
-          if ! git diff --exit-code -- fitget.min.js designer/engine.js; then
-            echo "::error::fitget.min.js or designer/engine.js is out of date. Run npm run build and commit the result."
+          if ! git diff --exit-code -- fitget.js fitget.min.js designer/engine.js; then
+            echo "::error::fitget.js, fitget.min.js or designer/engine.js is out of date. Run npm run build and commit the result."
             exit 1
           fi
       - run: npm test

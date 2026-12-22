@@ -11,11 +11,15 @@
   "scripts": {
     "start": "node setup.mjs",
     "build": "node designer/build.mjs",
-    "test": "node --test test/fitget.test.mjs && FITGET=min node --test test/fitget.test.mjs",
+    "test": "vitest run && FITGET=min vitest run",
     "preview": "node test/preview.mjs",
-    "size": "node -e \"const n=require('fs').statSync('fitget.min.js').size; if (n > 80000) { console.error('fitget.min.js is ' + n + ' bytes, over the 80000 byte budget. Make the script smaller before adding more.'); process.exit(1) } console.log('fitget.min.js: ' + n + ' bytes')\""
+    "size": "node -e \"const n=require('fs').statSync('fitget.min.js').size; if (n > 80000) { console.error('fitget.min.js is ' + n + ' bytes, over the 80000 byte budget. Make the script smaller before adding more.'); process.exit(1) } console.log('fitget.min.js: ' + n + ' bytes')\"",
+    "typecheck": "tsc -p ."
   },
   "devDependencies": {
-    "terser": "5.36.0"
+    "esbuild": "0.28.2",
+    "terser": "5.51.4",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
   }
 }
