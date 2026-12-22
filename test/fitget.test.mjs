@@ -3,7 +3,7 @@ import { test } from "vitest";
 import { encode, engine, google, login, night, run, sampleHistory, texts } from "./run.mjs";
 
 const api = await engine();
-const { METRICS, BLOCKS, SIZES, TYPES, DEFAULTS, HealthData, addDays, localDay, split, checkDesign, drawDesign } = api;
+const { BLOCKS, SIZES, TYPES, HealthData, addDays, localDay, split, checkDesign, drawDesign } = api;
 const today = localDay(new Date());
 const sample = sampleHistory(today);
 const shown = (out) => texts(out.widget).join(" ");
