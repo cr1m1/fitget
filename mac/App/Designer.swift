@@ -127,7 +127,8 @@ struct Cell: Hashable { var x: Int, y: Int }
     }
 
     func add(_ block: String) {
-        apply("addBlock", [block, target.map { ["x": $0.x, "y": $0.y] } ?? NSNull()])
+        let near: Any = target.map { ["x": $0.x, "y": $0.y] as Any } ?? NSNull()
+        apply("addBlock", [block, near])
         target = nil
     }
 
@@ -147,9 +148,9 @@ struct Cell: Hashable { var x: Int, y: Int }
     func setOption(_ index: Int, _ key: String, _ value: OptionValue?, standard: OptionValue?) {
         let plain: (OptionValue?) -> Any = { value in
             switch value {
-            case .text(let text)?: text
-            case .number(let number)?: number
-            case nil: NSNull()
+            case .text(let text)?: return text
+            case .number(let number)?: return number
+            case nil: return NSNull()
             }
         }
         apply("setOption", [index, key, plain(value), plain(standard)])

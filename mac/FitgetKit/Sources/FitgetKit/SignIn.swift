@@ -75,12 +75,16 @@ public enum SignIn {
         /// Starts listening and returns the port.
         public func start() async throws -> UInt16 {
             try await withCheckedThrowingContinuation { continuation in
-                var resumed = false
+                let once = Once()
                 listener.stateUpdateHandler = { [self] state in
-                    guard !resumed else { return }
                     switch state {
-                    case .ready: resumed = true; port = listener.port?.rawValue ?? 0; continuation.resume(returning: port)
-                    case .failed(let error): resumed = true; continuation.resume(throwing: error)
+                    case .ready:
+                        guard once.claim() else { return }
+                        port = listener.port?.rawValue ?? 0
+                        continuation.resume(returning: port)
+                    case .failed(let error):
+                        guard once.claim() else { return }
+                        continuation.resume(throwing: error)
                     default: break
                     }
                 }

@@ -78,10 +78,10 @@
             try { resolve({ status, json: body ? JSON.parse(body) : null }); } catch { resolve({ status, json: { error: body } }); }
           }, (message) => reject(new Error(message)));
         }),
-        storage: { read: (name) => native.read(name), write: (name, text) => native.write(name, text) },
+        storage: { read: (name) => native.read(name) ?? null, write: (name, text) => native.write(name, text) },
         // The Mac sends to the phone; nothing arrives here, so the inbox stays empty.
         inbox: { read: () => Promise.resolve(null), remove() {} },
-        secrets: { get: (key) => native.secret(key), set: (key, value) => native.setSecret(key, value) },
+        secrets: { get: (key) => native.secret(key) ?? null, set: (key, value) => native.setSecret(key, value) },
         now: () => native.now(),
       };
       api.setHost(host);

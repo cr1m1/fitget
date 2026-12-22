@@ -8,6 +8,14 @@ public struct HTTPRequest: Codable, Sendable {
     public var headers: [String: String]
     public var body: String?
     public var timeout: Double
+
+    public init(url: String, method: String = "GET", headers: [String: String] = [:], body: String? = nil, timeout: Double = 15) {
+        self.url = url
+        self.method = method
+        self.headers = headers
+        self.body = body
+        self.timeout = timeout
+    }
 }
 
 /// The host contract on the Mac: the network, storage, secrets and the clock. The same cases as
