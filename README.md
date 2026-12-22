@@ -113,7 +113,7 @@ Commands:
 - `npm run size` checks that `fitget.min.js` stays under its 80 KB budget.
 - `npm run preview` draws every block with SwiftUI into `test/previews/`. It needs Xcode's command-line tools.
 
-CI runs all of these on every push, plus SwiftLint, the Swift tests and an unsigned build of the Mac app on macOS, a workflow linter, a secret scan and CodeQL. The [roadmap](docs/ROADMAP.md) records the decisions behind the design.
+CI runs all of these on every push, plus SwiftLint, the Swift tests and an unsigned build of the Mac app on macOS, a workflow linter and a secret scan. The [roadmap](docs/ROADMAP.md) records the decisions behind the design.
 
 ## License
 
