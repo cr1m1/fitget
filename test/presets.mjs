@@ -1,2 +1,3 @@
-import { readFileSync } from "node:fs";
-export const PRESETS = new Function(`${readFileSync(new URL("../designer/presets.js", import.meta.url), "utf8")}; return PRESETS;`)();
+import { engine } from "./run.mjs";
+
+export const { PRESETS } = await engine();
