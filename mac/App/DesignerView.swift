@@ -4,7 +4,6 @@ import SwiftUI
 /// The whole window: designs and blocks on the left, the widget in the middle, its settings on the right.
 struct DesignerView: View {
     @Environment(Designer.self) private var designer
-    @State private var showInspector = true
 
     var body: some View {
         @Bindable var designer = designer
@@ -14,15 +13,16 @@ struct DesignerView: View {
             if let problem = designer.problem {
                 ContentUnavailableView("fitget can't draw widgets", systemImage: "exclamationmark.triangle", description: Text(problem))
             } else {
-                StageView().navigationSplitViewColumnWidth(min: 420, ideal: 700)
+                // Not `.inspector`: its column gets cut off when the toolbar needs the room.
+                HStack(spacing: 0) {
+                    StageView()
+                    Divider()
+                    InspectorView().frame(width: 280)
+                }
             }
         }
-        .navigationSplitViewStyle(.balanced)
         .navigationTitle(designer.design.name)
         .navigationSubtitle(designer.isSaved ? "Saved" : "Not saved")
-        .inspector(isPresented: $showInspector) {
-            InspectorView().inspectorColumnWidth(min: 250, ideal: 270, max: 340)
-        }
         .toolbar { tools }
         .sheet(isPresented: $designer.showSetup) { SetupView() }
         .sheet(item: $designer.guide) { GuideView(guide: $0) }
@@ -46,9 +46,6 @@ struct DesignerView: View {
         ToolbarItem(placement: .primaryAction) {
             Button { designer.sendToPhone() } label: { Label("Send to iPhone", systemImage: "iphone").labelStyle(.titleAndIcon).padding(.horizontal, 4) }
                 .buttonStyle(.borderedProminent).disabled(designer.isEmpty).help("Save this design and send it to your iPhone")
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button { showInspector.toggle() } label: { Label("Settings", systemImage: "sidebar.trailing") }.help("Show or hide settings")
         }
     }
 }

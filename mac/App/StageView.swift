@@ -17,7 +17,7 @@ struct StageView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             StageBar().padding(.bottom, 16)
         }
-        .background(Color(nsColor: .underPageBackgroundColor).opacity(0.5))
+        .background(Color(nsColor: .underPageBackgroundColor).opacity(0.3))
         .overlay(alignment: .top) {
             if let notice = designer.notice {
                 NoticeView(notice: notice).padding(16).transition(.move(edge: .top).combined(with: .opacity))

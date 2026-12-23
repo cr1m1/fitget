@@ -20,8 +20,7 @@ for m in modes { print(m.width, m.height, m.pixelWidth) }
 if let m = modes.filter({ $0.width >= 1280 && $0.width <= 1920 }).max(by: { ($0.pixelWidth, $1.width) < ($1.pixelWidth, $0.width) }) { var c: CGDisplayConfigRef?; CGBeginDisplayConfiguration(&c); CGConfigureDisplayWithDisplayMode(c, d, m, nil); print("set", m.width, m.height, CGCompleteDisplayConfiguration(c, .permanently).rawValue) }
 S
 swift /tmp/size.swift
-W="1000, 700" run w1000 blocks edit light
-W="1140, 740" run w1140 designs mac light
+W="1120, 700" run w1000 blocks edit light
 run edit-designs designs edit light
 run edit-blocks blocks edit dark
 run iphone designs iphone light

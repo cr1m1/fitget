@@ -564,6 +564,11 @@ function figure(parent, value, size, color = ink()) {
     text(box, part.trim(), Font.semiboldRoundedSystemFont(isUnit ? unitSize : size), isUnit ? muted() : color);
   });
 }
+function figureSize(value, width, most) {
+  const count2 = (pattern) => (value.match(pattern) ?? []).length;
+  const needed = count2(/\d/g) * most * 0.62 + count2(/[.,:+−]/g) * most * 0.27 + count2(/[a-z%°]/gi) * 7 + count2(/\s/g) * 2;
+  return Math.min(most, Math.max(9, Math.floor(most * width / needed)));
+}
 function bar(parent, width, height, color, radius = Math.min(width, height) / 2) {
   const shape = parent.addStack();
   shape.size = new Size(Math.max(width, 1), height);
@@ -738,7 +743,7 @@ var BLOCKS = {
       if (b.cols === 1) {
         icon(b.box, metricById(metric).icon, 12, b.color());
         b.box.addSpacer();
-        figure(b.box, format(metric, value), 16, b.d.waiting(metric) ? muted() : ink());
+        figure(b.box, format(metric, value), figureSize(format(metric, value), b.w, 16), b.d.waiting(metric) ? muted() : ink());
         return void small(b.box, shortName(metric), muted(), 9);
       }
       const usual = b.d.usual(metric);

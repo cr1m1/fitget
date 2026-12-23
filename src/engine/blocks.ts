@@ -3,7 +3,7 @@ import { sum, type TypeId } from "./datatypes";
 import { addDays, civil, type Day, pad } from "./dates";
 import type { Design, Item } from "./designs";
 import { clockTime, dayName, difference, duration, format, plain, shortName } from "./format";
-import { bar, column, drawing, figure, heading, hue, icon, ink, muted, paragraph, ring, row, small, text } from "./look";
+import { bar, column, drawing, figure, figureSize, heading, hue, icon, ink, muted, paragraph, ring, row, small, text } from "./look";
 import { average, clamp, type HealthData, metricById, METRICS, SLEEP_GOAL, spread, unusual } from "./metrics";
 import type { HueName } from "./palette";
 
@@ -63,7 +63,7 @@ export const BLOCKS: Record<string, Block> = {
       if (b.cols === 1) {
         icon(b.box, metricById(metric).icon, 12, b.color());
         b.box.addSpacer();
-        figure(b.box, format(metric, value), 16, b.d.waiting(metric) ? muted() : ink());
+        figure(b.box, format(metric, value), figureSize(format(metric, value), b.w, 16), b.d.waiting(metric) ? muted() : ink());
         return void small(b.box, shortName(metric), muted(), 9);
       }
       const usual = b.d.usual(metric);
