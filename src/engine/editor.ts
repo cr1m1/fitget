@@ -120,7 +120,7 @@ export function resizeWidget(design: Design, size: SizeName): Edit {
   }
   return {
     design: next, selected: null,
-    ...(lost && { message: `${lost} ${lost === 1 ? "block doesn't" : "blocks don't"} fit in a ${size} widget.` }),
+    ...(lost && { message: `Removed ${lost} ${lost === 1 ? "block that doesn't" : "blocks that don't"} fit in a ${size} widget.` }),
   };
 }
 

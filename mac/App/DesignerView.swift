@@ -14,9 +14,10 @@ struct DesignerView: View {
             if let problem = designer.problem {
                 ContentUnavailableView("fitget can't draw widgets", systemImage: "exclamationmark.triangle", description: Text(problem))
             } else {
-                StageView()
+                StageView().navigationSplitViewColumnWidth(min: 420, ideal: 700)
             }
         }
+        .navigationSplitViewStyle(.balanced)
         .navigationTitle(designer.design.name)
         .navigationSubtitle(designer.isSaved ? "Saved" : "Not saved")
         .inspector(isPresented: $showInspector) {

@@ -61,7 +61,7 @@ describe("moving and resizing", () => {
   test("a smaller widget leaves out what fits nowhere and says how many", () => {
     const edit = resizeWidget(withItems([{ block: "sleep", x: 0, y: 0, w: 2, h: 2 }, { block: "table", x: 0, y: 2, w: 4, h: 2 }]), "small");
     expect(edit.design?.items).toHaveLength(1);
-    expect(edit.message).toBe("1 block doesn't fit in a small widget.");
+    expect(edit.message).toBe("Removed 1 block that doesn't fit in a small widget.");
   });
   test("removing a block clears the selection", () => {
     expect(removeBlock(two, 0)).toMatchObject({ selected: null, design: { items: [{ options: { metric: "steps" } }] } });
