@@ -10,7 +10,7 @@ struct FitgetApp: App {
         Window("fitget", id: "main") {
             DesignerView()
                 .environment(designer)
-                .frame(minWidth: 1060, minHeight: 640)
+                .frame(minWidth: 1000, minHeight: 640)
                 .task { await designer.refresh() }
         }
         .defaultSize(width: 1280, height: 820)

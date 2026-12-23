@@ -35,7 +35,7 @@ fitget reads your data with your own Google Cloud project, so no one else's serv
 	- `https://www.googleapis.com/auth/googlehealth.nutrition.readonly`
 	- `https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly`
 5. Under **Clients**, create a client with the type **Desktop app**.
-6. Download the client's JSON file. Drop it on the designer's **Set up Google sign-in** window, which checks it at once and saves it in this folder. You can also save it here yourself; keep its name, which starts with `client_secret`. Git ignores the file.
+6. Download the client's JSON file. Drop it on the designer's **Connect Google Health** window, which checks it at once and saves it in this folder. You can also save it here yourself; keep its name, which starts with `client_secret`. Git ignores the file.
 
 The designer walks you through the same steps, with links to each console page, the first time you start it.
 

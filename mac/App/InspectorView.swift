@@ -36,7 +36,7 @@ struct WidgetSettings: View {
                 }
             }
             .padding(.vertical, 4)
-            if designer.design.theme == "auto" { Text("Automatic follows light and dark mode.").font(.caption).foregroundStyle(.secondary) }
+            if designer.design.theme == "auto" { Text("Auto follows light and dark mode.").font(.caption).foregroundStyle(.secondary) }
             if designer.design.theme == "glass" { Text("Glass lets your wallpaper through. It needs iOS 27.2 or newer.").font(.caption).foregroundStyle(.secondary) }
         }
     }

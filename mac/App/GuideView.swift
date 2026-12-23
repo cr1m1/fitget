@@ -15,7 +15,7 @@ struct GuideView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     outcome
                     if case .failed = guide.delivery {} else {
-                        if guide.destination == .iphone, !designer.signedIn { signInFirst }
+                        if guide.destination == .iphone, guide.delivery != .byCode, !designer.signedIn { signInFirst }
                         switch (guide.destination, guide.delivery) {
                         case (.mac, _): macSteps
                         case (.iphone, .byCode): codeSteps
