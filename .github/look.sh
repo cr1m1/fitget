@@ -27,6 +27,8 @@ run iphone designs iphone light
 run mac designs mac dark
 run guide-mac designs edit light "Add to Mac…"
 run guide-iphone blocks edit light "Send to iPhone…"
+mkdir -p ~/Library/Mobile\ Documents/iCloud~dk~simonbs~Scriptable/Documents
+run guide-icloud blocks edit light "Send to iPhone…"
 run notice designs edit light "Medium" 9 Widget
 run tinted blocks iphone tinted
 ls -la ~/Library/Application\ Support/fitget ~/Library/Group\ Containers 2>&1 | head -30

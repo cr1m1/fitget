@@ -128,7 +128,7 @@ struct BlockList: View {
                     ForEach(groups(found), id: \.name) { group in
                         VStack(alignment: .leading, spacing: 10) {
                             Text(group.name == "Charts" && topic != "All" && topic != "Charts" ? "Charts that show \(topic.lowercased())" : group.name).font(.headline)
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
                                 ForEach(group.blocks) { block in
                                     Button { designer.add(block.item) } label: { BlockCard(block: block, full: full) }.buttonStyle(.plain).help("Add \(block.name)")
                                 }
