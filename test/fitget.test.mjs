@@ -126,11 +126,12 @@ test("the app fetches a year of every type and reads back what Google sent", asy
 
 test("after the first fetch, a widget asks only for recent days and keeps the year", async () => {
   const { files } = await run({ store: login(), answers: ["Copy my data for the designer"], respond: google(sample) });
-  for (const path of Object.keys(files)) files[path] = JSON.stringify({ ...JSON.parse(files[path]), fetchedAt: Date.now() - 3600_000 });
+  const fetchedAt = Date.now() - 3600_000; // yesterday, when the test runs just after midnight
+  for (const path of Object.keys(files)) files[path] = JSON.stringify({ ...JSON.parse(files[path]), fetchedAt });
   const out = await run({ family: "medium", store: login(), files, respond: google(sample) });
   assert.equal(out.requests.length, 3);
   assert.ok(Object.keys(JSON.parse(files["/docs/fitget/sleep.json"]).days).length > 360);
-  assert.ok(decodeURIComponent(out.requests.find((r) => r.url.includes("sleep")).url).includes(`>= "${addDays(today, -7)}"`));
+  assert.ok(decodeURIComponent(out.requests.find((r) => r.url.includes("sleep")).url).includes(`>= "${addDays(localDay(new Date(fetchedAt)), -7)}"`));
 });
 
 test("a nap counts, and bedtime comes from the long sleep", async () => {

@@ -59,7 +59,7 @@ struct WidgetSettings: View {
     func fill(_ theme: Catalog.Theme) -> AnyShapeStyle {
         if let colors = theme.colors { return AnyShapeStyle(LinearGradient(colors: colors.map { Color(hex: $0) }, startPoint: .top, endPoint: .bottom)) }
         if theme.transparent == true { return AnyShapeStyle(.gray.opacity(0.25)) }
-        let stops: [Gradient.Stop] = [.init(color: .white, location: 0.5), .init(color: Color(white: 0.1), location: 0.5)]
+        let stops: [SwiftUI.Gradient.Stop] = [.init(color: .white, location: 0.5), .init(color: Color(white: 0.1), location: 0.5)]
         return AnyShapeStyle(LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing))
     }
 }
