@@ -19,14 +19,16 @@ A native Mac app that designs widgets for the Mac and the iPhone, and puts Widge
 	```
 2. For both the **fitget** and **FitgetWidget** targets, open **Signing & Capabilities** and choose your team. A free Apple ID shows as *Personal Team*.
 3. Choose **Product > Run**. Each build also copies the app to `~/Applications`. macOS only shows widgets from apps there or in `/Applications`, not from Xcode's build folder.
-4. In fitget, choose **Set up Google sign-in** and follow the steps, then **Sign in with Google**.
-5. To add a widget, Control-click the desktop and choose **Edit Widgets**. Search for fitget, pick a size, and drag it to the desktop. Control-click the widget and choose **Edit "fitget"** to pick a saved design.
+4. In fitget, connect Google Health at the bottom left and follow the steps, then sign in with Google.
+5. Open a design and choose **Add to Mac**. fitget saves the design and shows how to put it on the desktop: Control-click the desktop, choose **Edit Widgets**, search for fitget, and drag a size out. Control-click the widget and choose **Edit "fitget"** to pick another saved design.
 
-Your data goes only between Google and this Mac. The login is kept in the app's App Group folder, which macOS opens only to fitget and its widget.
+Your data goes only between Google and this Mac.
+
+The app and its widget share one folder with your designs, history and login. That is the app's App Group folder, which macOS opens only to fitget and its widget. When macOS refuses it, as it can with some free signing setups, fitget uses `~/Library/Application Support/fitget` instead. Only your user account can open that folder, but other apps you run can read it too.
 
 ## Send to iPhone
 
-**Send to iPhone** puts the design and the latest script in Scriptable's iCloud folder. The first time after you sign in, it also sends your login, which the iPhone moves into its Keychain and deletes from iCloud. Without Scriptable's iCloud folder on this Mac, fitget shows a QR code that opens the design in Scriptable instead.
+**Send to iPhone** walks you through the steps on the phone and shows what to fill in. It puts the design and the latest script in Scriptable's iCloud folder. The first time after you sign in, it also sends your login, which the iPhone moves into its Keychain and deletes from iCloud. Without Scriptable's iCloud folder on this Mac, fitget shows a QR code that opens the design in Scriptable instead.
 
 ## How it is built
 

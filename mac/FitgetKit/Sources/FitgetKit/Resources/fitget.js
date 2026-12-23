@@ -760,12 +760,12 @@ var BLOCKS = {
       if (b.rows === 1) {
         const line = row(b.box);
         const side = column(line);
-        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.48), b.h);
+        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.56), b.h);
         heading({ ...b, box: side }, shortName(metric), metricById(metric).icon);
         side.addSpacer();
         reading({ ...b, box: side }, metric, 18);
         line.addSpacer();
-        lineChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.46), b.h - 4, { band });
+        lineChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.4), b.h - 4, { band });
         return;
       }
       heading(b, shortName(metric), metricById(metric).icon, noteFor(b, metric, rangeName(range)));
@@ -788,12 +788,12 @@ var BLOCKS = {
       if (b.rows === 1) {
         const line = row(b.box);
         const side = column(line);
-        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.48), b.h);
+        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.56), b.h);
         heading({ ...b, box: side }, shortName(metric), metricById(metric).icon);
         side.addSpacer();
         reading({ ...b, box: side }, metric, 18);
         line.addSpacer();
-        barChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.46), b.h - 4);
+        barChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.4), b.h - 4);
         return;
       }
       heading(b, shortName(metric), metricById(metric).icon, noteFor(b, metric, mean === null ? null : `Avg ${format(metric, mean)}`));
@@ -1671,7 +1671,7 @@ function drawDesign(design, d, frame = widgetSize(design.size)) {
 function drawBlock(box, it, d) {
   const block = blockById(it.block);
   const pad2 = block.plain ? 2 : it.w === 1 ? 8 : 10;
-  const [vertical, horizontal] = [block.plain ? 1 : 8, pad2];
+  const [vertical, horizontal] = [block.plain ? 1 : it.h === 1 ? 7 : 8, pad2];
   box.layoutVertically();
   box.setPadding(vertical, horizontal, vertical, horizontal);
   if (!block.plain) {

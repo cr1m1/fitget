@@ -121,7 +121,7 @@ export function drawDesign(design: Design, d: HealthData, frame: [number, number
 export function drawBlock(box: WidgetStack, it: Item, d: HealthData) {
   const block = blockById(it.block);
   const pad = block.plain ? 2 : it.w === 1 ? 8 : 10;
-  const [vertical, horizontal] = [block.plain ? 1 : 8, pad];
+  const [vertical, horizontal] = [block.plain ? 1 : it.h === 1 ? 7 : 8, pad];
   box.layoutVertically();
   box.setPadding(vertical, horizontal, vertical, horizontal);
   if (!block.plain) {

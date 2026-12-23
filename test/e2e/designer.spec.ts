@@ -19,9 +19,8 @@ test.afterEach(() => { expect(errors).toEqual([]); });
 const widgetText = (page: Page) => page.locator("#stage .widget").innerText();
 const emptyDesign = async (page: Page) => {
   await page.click("#tab-Designs");
-  await page.getByRole("button", { name: "Start empty" }).click();
+  await page.click("#empty-large"); // opens the blocks too
   await expect(page.locator("#stage .hit")).toHaveCount(0);
-  await page.click("#tab-Blocks");
 };
 const card = (page: Page, name: string) => page.locator(`#cards .card[data-name="${name}"]`);
 
@@ -29,12 +28,15 @@ test("opens with a ready-made design drawn from sample data", async ({ page }) =
   await expect(page.locator("#name")).toHaveValue("Morning check");
   expect(await widgetText(page)).toMatch(/Recovery/);
   expect(await widgetText(page)).not.toMatch(/NaN|undefined|null|Infinity/);
+  // Everything lies inside the widget, laid out as rows and columns.
+  const spill = await page.locator("#stage .widget").evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]);
+  expect(Math.max(...spill)).toBeLessThanOrEqual(1);
 });
 
 test("adds a block in a picked cell, then undoes and redoes it", async ({ page }) => {
   await emptyDesign(page);
   await page.click("#cell-2-0");
-  await expect(page.locator("#status")).toHaveText("Pick a block to put here.");
+  await expect(page.locator("#hint")).toHaveText("Now pick a block from the library");
   await card(page, "Number").click();
   await expect(page.locator("#block-0")).toHaveAttribute("aria-label", /Number, column 3, row 1/);
   await page.click("#undo");
@@ -73,29 +75,62 @@ test("block options come from the catalog and change what the widget draws", asy
 });
 
 test("search finds blocks by metric name, so vo2 finds VO₂ max", async ({ page }) => {
+  await page.click("#tab-Blocks");
   await page.fill("#search", "vo2");
   await expect(page.locator("#cards .card").first()).toBeVisible();
   await page.fill("#search", "zzzz");
-  await expect(page.getByText("Nothing matches.")).toBeVisible();
+  await expect(page.getByText("Nothing matches")).toBeVisible();
 });
 
-test("the preview shows exact sizes for each device and every appearance", async ({ page }) => {
-  await expect(page.locator(".frame-note")).toHaveText("iPhone, 338 × 354 points");
-  await page.selectOption("#device", "max");
-  await expect(page.locator(".frame-note")).toHaveText("iPhone Pro Max, 364 × 382 points");
-  await page.selectOption("#device", "mac");
-  await expect(page.locator(".frame-note")).toHaveText("Mac, 344 × 344 points");
+test("a block that needs more room makes the widget bigger, and undo brings it back", async ({ page }) => {
+  await page.click("#empty-small");
+  await page.click("#topic-Overview");
+  await card(page, "Long view").click();
+  await expect(page.locator("#notice")).toContainText("your widget is now");
+  await expect(page.locator("#widget-small")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#stage .hit")).toHaveCount(1);
+  await page.locator("#notice").getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#widget-small")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#stage .hit")).toHaveCount(0);
+});
+
+test("an edit that can't happen shows a red message that stays", async ({ page }) => {
+  await emptyDesign(page);
+  for (let i = 0; i < 17; i++) await card(page, "Number").click();
+  await expect(page.getByRole("alert")).toHaveText(/This widget is full/);
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("designs filter by size and open with one click", async ({ page }) => {
+  await page.click("#filter-small");
+  await expect(page.getByRole("heading", { name: "Medium", exact: true })).toHaveCount(0);
+  const cards = page.locator("#cards .card");
+  expect(await cards.count()).toBeGreaterThanOrEqual(10);
+  await cards.first().click();
+  await expect(cards.first()).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("#widget-small")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the scenes show the widget at each device's size, in every appearance", async ({ page }) => {
+  await page.click("#mode-iphone");
+  await expect(page.getByRole("img", { name: "The widget on an iPhone's Home Screen" })).toBeVisible();
+  await expect(page.locator("#stage .widget")).toHaveCSS("width", "338px");
+  await page.click("#mode-mac");
+  await expect(page.getByRole("img", { name: "The widget on a Mac's desktop" })).toBeVisible();
+  await expect(page.locator("#stage .widget")).toHaveCSS("width", "344px");
   for (const look of ["dark", "tinted", "light"]) {
     await page.click(`#look-${look}`);
     await expect(page.locator("#stage")).toHaveAttribute("data-look", look);
   }
   await page.click("#widget-small");
-  await expect(page.locator(".frame-note")).toHaveText("Mac, 164 × 164 points");
+  await expect(page.locator("#stage .widget")).toHaveCSS("width", "164px");
 });
 
 test("Send to iPhone writes the design into Scriptable's iCloud folder", async ({ page }) => {
   await page.click("#send");
   await expect(page.getByRole("heading", { name: /is on its way to your iPhone/ })).toBeVisible();
+  await expect(page.locator("#parameter")).toHaveText("Morning check");
   const designs = JSON.parse(readFileSync(join(E2E_HOME, "icloud/fitget/designs.json"), "utf8")) as { name: string }[];
   expect(designs.map((d) => d.name)).toContain("Morning check");
   expect(existsSync(join(E2E_HOME, "icloud/fitget.js"))).toBe(true);
@@ -105,17 +140,29 @@ test("without the server's iCloud, Send shows a QR code and a design link", asyn
   await page.route("/design", (route) => route.fulfill({ status: 409, body: "{}" }));
   await page.click("#send");
   await expect(page.locator("#qr")).toBeVisible();
+  await expect(page.locator("#parameter")).toHaveText("Morning check");
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.click("#copyLink");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^scriptable:\/\/\/run\/fitget\?design=[\w-]+$/);
 });
 
-test("saved designs show under Designs and can be deleted", async ({ page }) => {
+test("a failed send says so and offers another try", async ({ page }) => {
+  await page.route("/design", (route) => route.fulfill({ status: 500, body: "{}" }));
+  await page.click("#send");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.unroute("/design");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: /is on its way to your iPhone/ })).toBeVisible();
+});
+
+test("saved designs show under Designs, and a delete can be undone", async ({ page }) => {
   await page.click("#save");
   await page.click("#tab-Designs");
-  await expect(page.getByRole("heading", { name: "Saved in this browser" })).toBeVisible();
-  await page.locator("#cards").getByRole("button", { name: "Delete", exact: true }).first().click();
-  await expect(page.getByRole("heading", { name: "Saved in this browser" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "My designs" })).toBeVisible();
+  await page.locator("#cards").getByRole("button", { name: "Delete Morning check" }).click();
+  await expect(page.getByRole("heading", { name: "My designs" })).toHaveCount(0);
+  await page.locator("#notice").getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("heading", { name: "My designs" })).toBeVisible();
 });
 
 test("pasting the phone's data previews with it, and bad data says what to do", async ({ page }) => {
@@ -125,7 +172,7 @@ test("pasting the phone's data previews with it, and bad data says what to do", 
   await expect(page.getByRole("alert")).toHaveText(/isn't fitget data/);
   await page.fill("#paste", JSON.stringify({ fitgetHistory: 1, history: {} }));
   await page.click("#useData");
-  await expect(page.locator("#dataNote")).toHaveText(/your data/);
+  await expect(page.locator("#dataNote")).toHaveText(/Your data/);
   expect(await widgetText(page)).toMatch(/No data yet|No sleep yet/);
 });
 

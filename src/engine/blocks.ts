@@ -82,12 +82,12 @@ export const BLOCKS: Record<string, Block> = {
       if (b.rows === 1) {
         const line = row(b.box);
         const side = column(line);
-        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.48), b.h);
+        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.56), b.h);
         heading({ ...b, box: side }, shortName(metric), metricById(metric).icon);
         side.addSpacer();
         reading({ ...b, box: side }, metric, 18);
         line.addSpacer();
-        lineChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.46), b.h - 4, { band }); return;
+        lineChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.4), b.h - 4, { band }); return;
       }
       heading(b, shortName(metric), metricById(metric).icon, noteFor(b, metric, rangeName(range)));
       b.box.addSpacer(2);
@@ -106,12 +106,12 @@ export const BLOCKS: Record<string, Block> = {
       if (b.rows === 1) {
         const line = row(b.box);
         const side = column(line);
-        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.48), b.h);
+        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.56), b.h);
         heading({ ...b, box: side }, shortName(metric), metricById(metric).icon);
         side.addSpacer();
         reading({ ...b, box: side }, metric, 18);
         line.addSpacer();
-        barChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.46), b.h - 4); return;
+        barChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.4), b.h - 4); return;
       }
       heading(b, shortName(metric), metricById(metric).icon, noteFor(b, metric, mean === null ? null : `Avg ${format(metric, mean)}`));
       b.box.addSpacer(2);

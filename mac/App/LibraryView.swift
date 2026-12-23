@@ -109,10 +109,16 @@ struct BlockList: View {
 
     var body: some View {
         let found = designer.find(topic: topic, words: words)
+        let full = !found.isEmpty && found.allSatisfy { $0.needs == nil }
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 TextField("Search, such as water or sleep", text: $words).textFieldStyle(.roundedBorder).controlSize(.large)
                 Chips(label: "Topic", options: (designer.catalog?.topics ?? []).map { ($0, $0) }, selection: $topic)
+                if full {
+                    Label("This widget is full. Remove a block to make room for another.", systemImage: "square.grid.3x3.fill")
+                        .font(.callout).padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
                 if designer.target != nil {
                     Label("Pick a block for the cell you chose", systemImage: "arrow.down").font(.callout.weight(.medium)).foregroundStyle(Color.accentColor)
                 }
@@ -124,7 +130,7 @@ struct BlockList: View {
                             Text(group.name == "Charts" && topic != "All" && topic != "Charts" ? "Charts that show \(topic.lowercased())" : group.name).font(.headline)
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
                                 ForEach(group.blocks) { block in
-                                    Button { designer.add(block.item) } label: { BlockCard(block: block) }.buttonStyle(.plain).help("Add \(block.name)")
+                                    Button { designer.add(block.item) } label: { BlockCard(block: block, full: full) }.buttonStyle(.plain).help("Add \(block.name)")
                                 }
                             }
                         }
@@ -146,6 +152,7 @@ struct BlockList: View {
 struct BlockCard: View {
     @Environment(Designer.self) private var designer
     let block: Found
+    let full: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -161,7 +168,7 @@ struct BlockCard: View {
             .modifier(Ringed(on: false, corner: 14))
             .padding(.bottom, 4)
             Text(block.name).font(.callout.weight(.semibold))
-            if block.needs != designer.design.size {
+            if !full, block.needs != designer.design.size {
                 Text(block.needs.map { "Makes it \($0.title)" } ?? "No room").font(.caption.weight(.medium)).foregroundStyle(.orange)
             }
             Text(block.about).font(.caption).foregroundStyle(.secondary).lineLimit(3)

@@ -3,7 +3,9 @@
 import type { WidgetNode } from "./engine";
 import { ICONS } from "./icons";
 
-export type Scheme = "light" | "dark";
+/** How a widget is shown. Tinted follows iOS and macOS: every color turns white and keeps its opacity. */
+export type Look = "light" | "dark" | "tinted";
+export const LOOKS: { id: Look; name: string }[] = [{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }, { id: "tinted", name: "Tinted" }];
 interface Tone { hex: string; alpha: number }
 interface Paint { light: Tone; dark: Tone }
 interface Extent { width: number; height: number }
@@ -21,8 +23,8 @@ interface Node extends WidgetNode {
 const SVG = "http://www.w3.org/2000/svg";
 const FITS = new WeakMap<HTMLElement, { size: number; least: number }>();
 
-export function renderWidget(root: WidgetNode, scheme: Scheme): HTMLElement {
-  const color = (c: Paint) => { const { hex, alpha } = c[scheme]; return hex + Math.round(alpha * 255).toString(16).padStart(2, "0"); };
+export function renderWidget(root: WidgetNode, look: Look): HTMLElement {
+  const color = (c: Paint) => { const { hex, alpha } = c[look === "light" ? "light" : "dark"]; return (look === "tinted" ? "#ffffff" : hex) + Math.round(alpha * 255).toString(16).padStart(2, "0"); };
   const svg = (tag: string, attributes: Record<string, string | number>, parent?: Element) => {
     const node = document.createElementNS(SVG, tag);
     for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
@@ -59,6 +61,7 @@ export function renderWidget(root: WidgetNode, scheme: Scheme): HTMLElement {
     const size = (node.imageSize?.width ?? (typeof node.size === "number" ? node.size : 17)) * 1.1;
     const solid = /^(moon|heart|drop|flame)\.fill$/.test(node.symbol ?? "");
     const el = svg("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: solid ? tint : "none", stroke: tint, "stroke-width": 2.4, "stroke-linecap": "round", "stroke-linejoin": "round" });
+    el.style.margin = `${-size / 22}px`; // drawn 10% larger to match SF Symbols, without taking more room
     el.innerHTML = ICONS[node.symbol ?? ""] ?? "";
     return el;
   }
@@ -126,8 +129,16 @@ export function renderWidget(root: WidgetNode, scheme: Scheme): HTMLElement {
 
 /** Shrinks single-line text that doesn't fit, as minimumScaleFactor does. Call once the widget is on the page. */
 export function fitText(element: HTMLElement) {
-  for (const p of element.querySelectorAll("p")) {
-    const fit = FITS.get(p);
-    if (fit && p.scrollWidth > p.clientWidth + 0.5) p.style.fontSize = `${fit.size * Math.max(fit.least, (p.clientWidth / p.scrollWidth) * 0.98)}px`;
+  // A smaller text gives its neighbours room or takes some from them, so settle in a few rounds.
+  for (let round = 0; round < 4; round++) {
+    let changed = false;
+    for (const p of element.querySelectorAll("p")) {
+      const fit = FITS.get(p);
+      const now = Number.parseFloat(p.style.fontSize);
+      if (!fit || p.scrollWidth <= p.clientWidth + 0.5 || now <= fit.size * fit.least) continue;
+      p.style.fontSize = `${Math.max(fit.size * fit.least, now * (p.clientWidth / p.scrollWidth) * 0.98)}px`;
+      changed = true;
+    }
+    if (!changed) return;
   }
 }
