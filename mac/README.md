@@ -2,6 +2,8 @@
 
 A native Mac app that designs widgets for the Mac and the iPhone, and puts WidgetKit widgets on your desktop. It runs `fitget.js`, the same script the iPhone runs, in JavaScriptCore.
 
+![The Mac designer with a large widget open. Ready-made designs are on the left and the widget's name and theme on the right.](../docs/mac.png)
+
 ## What you need
 
 - macOS 14 Sonoma or newer.
