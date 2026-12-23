@@ -11,7 +11,7 @@ interface Props {
 }
 
 function WidgetSettings({ design, onName, onTheme }: Props) {
-  const note = design.theme === "auto" ? "Automatic follows light and dark mode." : design.theme === "glass" ? "Glass lets your wallpaper through. It needs iOS 27.2 or newer." : "";
+  const note = design.theme === "auto" ? "Auto follows light and dark mode." : design.theme === "glass" ? "Glass lets your wallpaper through. It needs iOS 27.2 or newer." : "";
   return (
     <section id="inspector" aria-label="Settings">
       <h2>Widget</h2>
