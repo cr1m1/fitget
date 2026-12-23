@@ -32,9 +32,8 @@ public protocol NativeHost: AnyObject, Sendable {
 
 /// Where the login is kept.
 public enum SecretStore: Sendable {
-    /// A file in the App Group container. macOS lets only the app and its widget open that folder (other apps
-    /// and the Terminal are refused, as the spike found), and a free Apple ID can sign an App Group but not a
-    /// shared keychain group. So with a group, this is how the app hands the login to its widget.
+    /// A file in the shared folder, readable by this user only. A free Apple ID can sign an App Group but not a
+    /// shared keychain group, so this is how the app hands the login to its widget.
     case file(URL)
     /// The keychain, for builds without an App Group, such as tests.
     case keychain(Keychain)
@@ -54,13 +53,13 @@ public enum SecretStore: Sendable {
         }
     }
 
-    public func set(_ key: String, _ value: String?) {
+    public func set(_ key: String, _ value: String?) throws {
         switch self {
         case .file(let url):
             var values = all(url)
             values[key] = value
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? JSONEncoder().encode(values).write(to: url, options: .atomic)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(values).write(to: url, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         case .keychain(let keychain):
             if let value { keychain.set(key, value) } else { keychain.remove(key) }
@@ -104,11 +103,11 @@ public final class SystemHost: NativeHost, @unchecked Sendable {
     }
 
     public func secret(_ key: String) -> String? { secrets.get(key) }
-    public func setSecret(_ key: String, _ value: String) { secrets.set(key, value) }
+    public func setSecret(_ key: String, _ value: String) { try? secrets.set(key, value) }
     public func now() -> Double { (Date().timeIntervalSince1970 * 1000).rounded() }
 
     /// Removes a secret, for signing out and for tests.
-    public func forget(_ key: String) { secrets.set(key, nil) }
+    public func forget(_ key: String) { try? secrets.set(key, nil) }
 }
 
 /// Generic passwords in this user's login keychain.
@@ -145,14 +144,59 @@ public struct Keychain: Sendable {
     public func remove(_ key: String) { _ = SecItemDelete(query(key) as CFDictionary) }
 }
 
-/// The folder the app and the widget share: the App Group container, named in Info.plist as FitgetAppGroup.
+/// The folder the app and the widget share. It's the App Group container when macOS lets the app use it, which
+/// takes a signature from a team. Otherwise it's a folder in Application Support that the widget's entitlements
+/// also allow. The app decides at launch and leaves a note there, so both always use the same one.
 public enum SharedFolder {
     public static var group: String? { (Bundle.main.object(forInfoDictionaryKey: "FitgetAppGroup") as? String).flatMap { $0.isEmpty ? nil : $0 } }
 
-    public static var url: URL {
-        if let group, let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) { return url }
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "fitget")
-        try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        return support
+    private static var container: URL? { group.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) } }
+
+    /// The person's own Application Support, also from inside the widget's sandbox, where the home folder is another one.
+    static var support: URL {
+        let home = getpwuid(getuid()).flatMap { $0.pointee.pw_dir }.map { String(cString: $0) } ?? NSHomeDirectory()
+        return URL(fileURLWithPath: home).appending(path: "Library/Application Support/fitget")
+    }
+
+    public static var url: URL { choose(container: container, support: support) }
+
+    /// Checks at launch which folder works. Only the app calls this.
+    public static func prepare() { prepare(container: container, support: support) }
+
+    static let note = "shared-here"
+
+    static func choose(container: URL?, support: URL) -> URL {
+        guard let container, !FileManager.default.fileExists(atPath: support.appending(path: note).path) else { return support }
+        return container
+    }
+
+    static func prepare(container: URL?, support: URL) {
+        let files = FileManager.default
+        guard let container else { return }
+        let mark = support.appending(path: note)
+        if isWritable(container) {
+            guard files.fileExists(atPath: mark.path) else { return }
+            // The group works now, so bring over what was saved while it didn't.
+            for name in ["designs.json", "secrets.json", "history"] where !files.fileExists(atPath: container.appending(path: name).path) {
+                try? files.moveItem(at: support.appending(path: name), to: container.appending(path: name))
+            }
+            try? files.removeItem(at: mark)
+        } else {
+            try? files.createDirectory(at: support, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try? Data().write(to: mark)
+        }
+    }
+
+    /// macOS gives a container's address even when it won't let the app write there, so this tries.
+    static func isWritable(_ folder: URL) -> Bool {
+        let probe = folder.appending(path: ".fitget-\(UUID().uuidString)")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data().write(to: probe)
+            try FileManager.default.removeItem(at: probe)
+            return true
+        } catch {
+            return false
+        }
     }
 }

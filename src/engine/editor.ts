@@ -1,8 +1,9 @@
 // The designers' editing rules, without any UI: where blocks fit, and how each edit changes a design.
 // The web designer and the Mac app both call these, so a block moves the same way in each.
 // Every function returns a new design, or a message for the person when the edit can't happen.
-import { BLOCKS, blockById } from "./blocks";
+import { BLOCKS, blockById, TABLES } from "./blocks";
 import { checkDesign, type Design, type Item, type SizeName, SIZES } from "./designs";
+import { METRICS } from "./metrics";
 
 /** A deep copy of plain JSON data. structuredClone isn't in JavaScriptCore or Scriptable. */
 export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -29,19 +30,38 @@ export function room(design: Design, w: number, h: number, near: { x: number; y:
   return places.sort((a, b) => away(a) - away(b))[0] ?? null;
 }
 
-/** Adds a block at its first size that fits, preferring 2×2, near the picked cell if there is one. */
-export function addBlock(design: Design, block: string, near: { x: number; y: number } | null, options?: Item["options"]): Edit {
-  const sizes = blockById(block).sizes;
-  const preferred = [...sizes].sort((a, b) => (a.join() === "2,2" ? -1 : 0) - (b.join() === "2,2" ? -1 : 0));
-  for (const [w, h] of preferred) {
+const ORDER: SizeName[] = ["small", "medium", "large"];
+const title = (size: SizeName) => size.charAt(0).toUpperCase() + size.slice(1);
+/** A block's sizes in the order a new one tries them: 2×2 first, then as the block lists them. */
+const preferred = (block: string) => [...blockById(block).sizes].sort((a, b) => (a.join() === "2,2" ? -1 : 0) - (b.join() === "2,2" ? -1 : 0));
+
+/** Where a new block would go in a design as it is, or null. */
+function spot(design: Design, block: string, near: { x: number; y: number } | null) {
+  const sizes = preferred(block);
+  for (const [w, h] of sizes) {
     const blocked = near && !fits(design, { ...near, w, h }) && sizes.some(([a, b]) => fits(design, { ...near, w: a, h: b }));
     const place = blocked ? null : room(design, w, h, near ?? undefined);
-    if (!place) continue;
-    const next = copy(design);
-    next.items.push({ block, ...place, w, h, ...(options && { options }) });
-    return { design: next, selected: next.items.length - 1 };
+    if (place) return { ...place, w, h };
   }
-  return { message: design.size === "large" ? "No room. Remove or shrink a block first." : "No room. Remove a block or pick a larger widget." };
+  return null;
+}
+
+/** The widget size a new block needs: this design's, the next larger one with room, or null when even large is full. */
+export function sizeFor(design: Design, block: string): SizeName | null {
+  return ORDER.slice(ORDER.indexOf(design.size)).find((size) => spot({ ...design, size }, block, null)) ?? null;
+}
+
+/** Adds a block near the picked cell, if there is one. A widget without room grows, so a click always shows something. */
+export function addBlock(design: Design, block: string, near: { x: number; y: number } | null, options?: Item["options"]): Edit {
+  const size = sizeFor(design, block);
+  const place = size && spot({ ...design, size }, block, near);
+  if (!place) return { message: "This widget is full. Remove or shrink a block to make room." };
+  const next = { ...copy(design), size };
+  next.items.push({ block, ...place, ...(options && { options }) });
+  return {
+    design: next, selected: next.items.length - 1,
+    ...(size !== design.size && { message: `${blockById(block).name} needs more room, so your widget is now ${title(size)}.` }),
+  };
 }
 
 export function removeBlock(design: Design, index: number): Edit {
@@ -81,14 +101,26 @@ export function duplicateBlock(design: Design, index: number): Edit {
   return { design: next, selected: next.items.length - 1 };
 }
 
-/** Changes the widget size, dropping blocks that no longer fit. */
+/**
+ * Changes the widget size. Blocks stay where they are when they can. The rest move, then shrink, and only a
+ * block that fits nowhere is left out.
+ */
 export function resizeWidget(design: Design, size: SizeName): Edit {
-  const { cols, rows } = SIZES[size];
-  const keep = design.items.filter((it) => it.x + it.w <= cols && it.y + it.h <= rows);
-  const lost = design.items.length - keep.length;
+  const next: Design = { ...copy(design), size, items: [] };
+  let lost = 0;
+  for (const it of clone(design.items).sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const smaller = blockById(it.block).sizes.filter(([w, h]) => w <= it.w && h <= it.h).sort((a, b) => b[0] * b[1] - a[0] * a[1]);
+    let found: Area | null = null;
+    for (const [w, h] of smaller) {
+      const place = room(next, w, h, it);
+      if (place) { found = { ...place, w, h }; break; }
+    }
+    if (found) next.items.push({ ...it, ...found });
+    else lost++;
+  }
   return {
-    design: { ...copy(design), size, items: clone(keep) }, selected: null,
-    ...(lost && { message: `${lost} ${lost === 1 ? "block" : "blocks"} didn't fit. Undo brings ${lost === 1 ? "it" : "them"} back.` }),
+    design: next, selected: null,
+    ...(lost && { message: `Removed ${lost} ${lost === 1 ? "block that doesn't" : "blocks that don't"} fit in a ${size} widget.` }),
   };
 }
 
@@ -120,12 +152,40 @@ export function redo(history: History): History {
   return next ? { past: [...history.past, history.present], present: next, future: rest } : history;
 }
 
-/** So "vo2" finds "VO₂". */
 /** What the designers call each option. */
 export const OPTION_NAMES: Partial<Record<string, string>> = { metric: "Shows", second: "Second", third: "Third", other: "Against", when: "Compare", range: "Period", goal: "Daily goal", set: "Metrics" };
 /** Blocks that draw in many colours, so they have no colour to pick. */
 export const NO_COLOR = new Set(["rings", "table", "changes", "updated"]);
 
+/** So "vo2" finds "VO₂". */
 export const plainText = (text: string) => text.normalize("NFKD").toLowerCase();
 
-export const blockGroups = () => ["All", ...new Set(Object.values(BLOCKS).map((b) => b.group))];
+/** What the library can be narrowed to. Sleep, Body, Activity and Food also list every chart that can show them. */
+export const TOPICS = ["All", "Overview", "Sleep", "Body", "Activity", "Food", "Charts"];
+
+/** A block the library offers, already set to the metric that was asked for. `w` and `h` are its preview's size. */
+export interface Found { block: string; group: string; w: number; h: number; options?: NonNullable<Item["options"]> }
+
+/** The blocks for a topic and some words, best matches first. Searching "water" finds charts that can show water. */
+export function findBlocks(topic: string, query = ""): Found[] {
+  const words = plainText(query.trim());
+  const about = topic === "Overview" || topic === "Charts" ? undefined : TABLES[topic];
+  const found = Object.entries(BLOCKS).flatMap(([id, block]): Found[] => {
+    const metric = block.group === "Charts" ? block.options?.metric : undefined;
+    const list = metric?.kind === "metric" ? metric.list : [];
+    const own = topic === "All" || block.group === topic;
+    // A chart belongs to a topic when it can show one of the topic's metrics.
+    const allowed = own ? list : list.filter((m) => about?.includes(m));
+    if (!own && !allowed.length) return [];
+    const standard = String(metric?.value ?? "");
+    const first = own || allowed.includes(standard) ? standard : about?.find((m) => allowed.includes(m)) ?? standard;
+    const named = !words || plainText(`${block.name} ${block.about} ${block.group}`).includes(words);
+    const match = words ? allowed.find((m) => plainText(METRICS[m]?.name ?? "").includes(words)) : undefined;
+    if (!named && !match) return [];
+    const shows = match ?? first;
+    const [w, h] = preferred(id)[0] ?? [1, 1];
+    return [{ block: id, group: block.group, w, h, ...(shows !== standard && { options: { metric: shows } }) }];
+  });
+  // The topic's own blocks come before charts that can also show it.
+  return about ? [...found.filter((f) => f.group === topic), ...found.filter((f) => f.group !== topic)] : found;
+}

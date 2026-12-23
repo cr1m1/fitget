@@ -35,7 +35,7 @@ fitget reads your data with your own Google Cloud project, so no one else's serv
 	- `https://www.googleapis.com/auth/googlehealth.nutrition.readonly`
 	- `https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly`
 5. Under **Clients**, create a client with the type **Desktop app**.
-6. Download the client's JSON file. Drop it on the designer's **Set up Google sign-in** window, which checks it at once and saves it in this folder. You can also save it here yourself; keep its name, which starts with `client_secret`. Git ignores the file.
+6. Download the client's JSON file. Drop it on the designer's **Connect Google Health** window, which checks it at once and saves it in this folder. You can also save it here yourself; keep its name, which starts with `client_secret`. Git ignores the file.
 
 The designer walks you through the same steps, with links to each console page, the first time you start it.
 
@@ -52,12 +52,19 @@ The designer walks you through the same steps, with links to each console page, 
 
 ### Add a widget
 
-1. In the designer, pick a size, add blocks, and select **Send to iPhone**.
+1. In the designer, open a ready-made design or build your own from blocks. Then select **Send to iPhone**. The next steps show there too, with your design's name ready to copy.
 2. On your iPhone, touch and hold the Home Screen and tap **Edit**, then **Add Widget**.
 3. Choose **Scriptable** at the size you designed, and tap **Add Widget**.
-4. Touch and hold the new widget, choose **Edit Widget**, and set **Script** to `fitget`.
+4. Touch and hold the new widget and tap **Edit Widget**. Fill in two fields:
 
-The widget shows your newest design of its size. To pick one design by name, type that name in **Parameter**.
+	| Field | Value |
+	| --- | --- |
+	| **Script** | `fitget` |
+	| **Parameter** | The name of your design, such as `Morning check` |
+
+Leave **Parameter** empty and the widget always shows the newest design of its size.
+
+If you put the iPhone's widget on a Mac desktop, add `, mac` after the name, as in `Morning check, mac`. Mac widgets are smaller than iPhone widgets, and this makes the design fit. `mac` on its own shows the newest design at Mac size. The [Mac app](mac/README.md) has its own widget, which always fits.
 
 When you send a change, the widget redraws the next time iOS refreshes it. To redraw it at once, touch and hold the widget, choose **Edit Widget**, and tap outside it.
 
@@ -75,11 +82,11 @@ Lock Screen widgets don't use designs. A fitget widget on the Lock Screen always
 
 On the iPhone, fitget keeps a history of each data type in Scriptable's local folder. After the first sync, it asks Google only for the days since the last one.
 
-The designer, in [`web/`](web), draws with the same engine code that the phone runs, on a stand-in for Scriptable's drawing API in [`designer/shim.js`](designer/shim.js). What you see in the designer is what the widget draws. Its preview shows each iPhone size and the Mac at their exact widget sizes in points, in light, dark and tinted appearance.
+The designer, in [`web/`](web), draws with the same engine code that the phone runs, on a stand-in for Scriptable's drawing API in [`designer/shim.js`](designer/shim.js). What you see in the designer is what the widget draws. **On iPhone** and **On Mac** show the widget at its true size next to everything around it, in light, dark and tinted appearance.
 
 ### Privacy
 
-- Your health data goes from Google to your iPhone only. The designer shows made-up data, unless you choose **Use my data** and paste your own. Pasted data stays in that browser tab.
+- Your health data goes from Google to your iPhone only. The designer shows made-up data, unless you choose **Use mine** and paste your own. Pasted data stays in that browser tab.
 - Your login spends a short time in your iCloud Drive, then lives in the iPhone's Keychain.
 - The server listens on `127.0.0.1` only, and accepts designs only from its own page.
 

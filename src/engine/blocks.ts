@@ -3,7 +3,7 @@ import { sum, type TypeId } from "./datatypes";
 import { addDays, civil, type Day, pad } from "./dates";
 import type { Design, Item } from "./designs";
 import { clockTime, dayName, difference, duration, format, plain, shortName } from "./format";
-import { bar, column, drawing, figure, heading, hue, icon, ink, muted, paragraph, ring, row, small, text } from "./look";
+import { bar, column, drawing, figure, figureSize, heading, hue, icon, ink, muted, paragraph, ring, row, small, text } from "./look";
 import { average, clamp, type HealthData, metricById, METRICS, SLEEP_GOAL, spread, unusual } from "./metrics";
 import type { HueName } from "./palette";
 
@@ -43,17 +43,19 @@ export const goalOption: Option = { kind: "goal" };
 export const goalOf = (o: Options) => o.goal ?? metricById(o.metric).goal ?? 1;
 export const met = (id: string, value: number | null, goal: number) => value !== null && (metricById(id).better < 0 ? value <= goal : value >= goal);
 
-/** Big number with a note under it, or just the note when there is no value. */
-export function reading(b: Pick<Box, "box">, id: string, value: number | null, size: number, note?: string) {
+/** Today's number, or yesterday's in grey while today's is still on its way, or a note when there is neither. */
+export function reading(b: Pick<Box, "box" | "d">, id: string, size: number) {
+  const value = b.d.now(id);
   if (value === null) return void small(b.box, "No data yet");
-  figure(b.box, format(id, value), size);
-  if (note) small(b.box, note, muted(), 10);
+  figure(b.box, format(id, value), size, b.d.waiting(id) ? muted() : ink());
 }
+/** A heading's note, which gives way to "Yesterday" while today's number is on its way. */
+const noteFor = (b: Pick<Box, "d">, id: string, note: string | null) => (b.d.waiting(id) ? "Yesterday" : note);
 
 export const BLOCKS: Record<string, Block> = {
   // ----- Any metric -----
   number: {
-    name: "Number", group: "Any metric", about: "Today's value, with your usual next to it", sizes: [[1, 1], [2, 1]],
+    name: "Number", group: "Charts", about: "Today's value, with your usual next to it", sizes: [[1, 1], [2, 1]],
     options: { metric: metricOption("hrv") },
     draw(b) {
       const { metric } = b.o;
@@ -61,42 +63,41 @@ export const BLOCKS: Record<string, Block> = {
       if (b.cols === 1) {
         icon(b.box, metricById(metric).icon, 12, b.color());
         b.box.addSpacer();
-        figure(b.box, format(metric, value), 16);
+        figure(b.box, format(metric, value), figureSize(format(metric, value), b.w, 16), b.d.waiting(metric) ? muted() : ink());
         return void small(b.box, shortName(metric), muted(), 9);
       }
       const usual = b.d.usual(metric);
-      heading(b, shortName(metric), metricById(metric).icon, usual === null ? null : `Usual ${format(metric, usual)}`);
+      heading(b, shortName(metric), metricById(metric).icon, noteFor(b, metric, usual === null ? null : `Usual ${format(metric, usual)}`));
       b.box.addSpacer();
-      reading(b, metric, value, 20);
+      reading(b, metric, 20);
     },
   },
   trend: {
-    name: "Trend line", group: "Any metric", about: "The shape over time, with your usual range shaded", sizes: [[2, 1], [2, 2], [4, 1], [4, 2]],
+    name: "Trend line", group: "Charts", about: "The shape over time, with your usual range shaded", sizes: [[2, 1], [2, 2], [4, 1], [4, 2]],
     options: { metric: metricOption("hrv"), range: rangeOption(30) },
     draw(b) {
       const { metric, range } = b.o;
       const list = buckets(b.d, metric, range);
       const band = range <= 31 ? usualBand(b.d, metric) : null;
-      const value = b.d.now(metric);
       if (b.rows === 1) {
         const line = row(b.box);
         const side = column(line);
-        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.48), b.h);
+        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.56), b.h);
         heading({ ...b, box: side }, shortName(metric), metricById(metric).icon);
         side.addSpacer();
-        reading({ ...b, box: side }, metric, value, 18);
+        reading({ ...b, box: side }, metric, 18);
         line.addSpacer();
-        lineChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.46), b.h - 4, { band }); return;
+        lineChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.4), b.h - 4, { band }); return;
       }
-      heading(b, shortName(metric), metricById(metric).icon, rangeName(range));
+      heading(b, shortName(metric), metricById(metric).icon, noteFor(b, metric, rangeName(range)));
       b.box.addSpacer(2);
-      reading(b, metric, value, 22);
+      reading(b, metric, 22);
       b.box.addSpacer();
       lineChart(b.box, list, b.hue, b.w, b.h - 54, { band });
     },
   },
   bars: {
-    name: "Bars", group: "Any metric", about: "Days, weeks or months side by side", sizes: [[2, 1], [2, 2], [4, 1], [4, 2]],
+    name: "Bars", group: "Charts", about: "Days, weeks or months side by side", sizes: [[2, 1], [2, 2], [4, 1], [4, 2]],
     options: { metric: metricOption("steps", COUNTABLE), range: rangeOption(7) },
     draw(b) {
       const { metric, range } = b.o;
@@ -105,22 +106,22 @@ export const BLOCKS: Record<string, Block> = {
       if (b.rows === 1) {
         const line = row(b.box);
         const side = column(line);
-        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.48), b.h);
+        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.56), b.h);
         heading({ ...b, box: side }, shortName(metric), metricById(metric).icon);
         side.addSpacer();
-        reading({ ...b, box: side }, metric, b.d.now(metric), 18);
+        reading({ ...b, box: side }, metric, 18);
         line.addSpacer();
-        barChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.46), b.h - 4); return;
+        barChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.4), b.h - 4); return;
       }
-      heading(b, shortName(metric), metricById(metric).icon, mean === null ? null : `Avg ${format(metric, mean)}`);
+      heading(b, shortName(metric), metricById(metric).icon, noteFor(b, metric, mean === null ? null : `Avg ${format(metric, mean)}`));
       b.box.addSpacer(2);
-      reading(b, metric, b.d.now(metric), 22);
+      reading(b, metric, 22);
       b.box.addSpacer();
       barChart(b.box, list, b.hue, b.w, b.h - 54, { labels: range === 7 || range === 365 || (range === 14 && b.cols === 4) });
     },
   },
   goal: {
-    name: "Goal ring", group: "Any metric", about: "How close today is to your goal", sizes: [[1, 1], [2, 1], [2, 2]],
+    name: "Goal ring", group: "Charts", about: "How close today is to your goal", sizes: [[1, 1], [2, 1], [2, 2]],
     options: { metric: metricOption("steps", WITH_GOAL), goal: goalOption },
     draw(b) {
       const { metric } = b.o;
@@ -154,7 +155,7 @@ export const BLOCKS: Record<string, Block> = {
     },
   },
   calendar: {
-    name: "Calendar", group: "Any metric", about: "Months at a glance. Stronger color is a higher value", sizes: [[2, 2], [4, 1], [4, 2]],
+    name: "Calendar", group: "Charts", about: "Months at a glance. Stronger color is a higher value", sizes: [[2, 2], [4, 1], [4, 2]],
     options: { metric: metricOption("steps") },
     draw(b) {
       const { metric } = b.o;
@@ -178,7 +179,7 @@ export const BLOCKS: Record<string, Block> = {
     },
   },
   compare: {
-    name: "Then and now", group: "Any metric", about: "This period against the one before it", sizes: [[2, 1], [2, 2]],
+    name: "Then and now", group: "Charts", about: "This period against the one before it", sizes: [[2, 1], [2, 2]],
     options: { metric: metricOption("steps", COUNTABLE), range: rangeOption(7, [7, 30, 90]) },
     draw(b) {
       const { metric, range } = b.o;
@@ -209,7 +210,7 @@ export const BLOCKS: Record<string, Block> = {
     },
   },
   records: {
-    name: "Range", group: "Any metric", about: "Your lowest, average and highest day", sizes: [[2, 1], [2, 2], [4, 1]],
+    name: "Range", group: "Charts", about: "Your lowest, average and highest day", sizes: [[2, 1], [2, 2], [4, 1]],
     options: { metric: metricOption("restingHr"), range: rangeOption(90) },
     draw(b) {
       const { metric, range } = b.o;
@@ -238,7 +239,7 @@ export const BLOCKS: Record<string, Block> = {
     },
   },
   streak: {
-    name: "Streak", group: "Any metric", about: "Days in a row at your goal", sizes: [[1, 1], [2, 1], [4, 1]],
+    name: "Streak", group: "Charts", about: "Days in a row at your goal", sizes: [[1, 1], [2, 1], [4, 1]],
     options: { metric: metricOption("steps", WITH_GOAL), goal: goalOption },
     draw(b) {
       const { metric } = b.o;
@@ -263,7 +264,7 @@ export const BLOCKS: Record<string, Block> = {
     },
   },
   weekdays: {
-    name: "Weekday pattern", group: "Any metric", about: "Your average Monday to Sunday", sizes: [[2, 2], [4, 1], [4, 2]],
+    name: "Weekday pattern", group: "Charts", about: "Your average Monday to Sunday", sizes: [[2, 2], [4, 1], [4, 2]],
     options: { metric: metricOption("steps", COUNTABLE), range: rangeOption(90, [30, 90, 365]) },
     draw(b) {
       const { metric, range } = b.o;
@@ -289,7 +290,7 @@ export const BLOCKS: Record<string, Block> = {
     },
   },
   table: {
-    name: "Long view", group: "Dashboards", about: "Several metrics across today, a week, a month and longer", sizes: [[4, 2], [4, 4]],
+    name: "Long view", group: "Overview", about: "Several metrics across today, a week, a month and longer", sizes: [[4, 2], [4, 4]],
     options: { set: { kind: "choice", value: "Overview", list: ["Overview", "Sleep", "Body", "Activity", "Food"] } },
     needs: ({ set }) => TABLES[set] ?? [],
     draw(b) {
@@ -318,7 +319,7 @@ export const BLOCKS: Record<string, Block> = {
     },
   },
   changes: {
-    name: "What changed", group: "Dashboards", about: "The biggest shifts this week against your last month", sizes: [[2, 2], [4, 2]],
+    name: "What changed", group: "Overview", about: "The biggest shifts this week against your last month", sizes: [[2, 2], [4, 2]],
     needs: () => CHANGE_METRICS,
     draw(b) {
       const found = CHANGE_METRICS.flatMap((id) => {
@@ -340,7 +341,7 @@ export const BLOCKS: Record<string, Block> = {
     },
   },
   link: {
-    name: "Connection", group: "Dashboards", about: "Does one thing go with another? Compares your high and low days", sizes: [[2, 2], [4, 1], [4, 2]],
+    name: "Connection", group: "Overview", about: "Does one thing go with another? Compares your high and low days", sizes: [[2, 2], [4, 1], [4, 2]],
     options: {
       metric: metricOption("steps"), other: metricOption("sleep"),
       when: { kind: "choice", value: "Next day", list: ["Same day", "Next day"] }, range: rangeOption(90, [30, 90, 365]),
@@ -374,10 +375,10 @@ export const BLOCKS: Record<string, Block> = {
 
   // ----- Sleep -----
   today: {
-    name: "Today", group: "Dashboards", about: "Sleep, HRV and food in one small block", sizes: [[2, 2]], plain: true,
+    name: "Today", group: "Overview", about: "Sleep, HRV and food in one small block", sizes: [[2, 2]], plain: true,
     needs: () => ["sleep", "hrv", "eaten"],
     draw(b) {
-      const top = heading(b, "Sleep", metricById("sleep").icon);
+      const top = heading(b, b.d.waiting("sleep") ? "Yesterday" : "Sleep", metricById("sleep").icon);
       refreshControl(top, b.d);
       b.box.addSpacer(3);
       const sleep = b.d.now("sleep");
@@ -399,7 +400,7 @@ export const BLOCKS: Record<string, Block> = {
     name: "Last night", group: "Sleep", about: "Time asleep and your sleep stages", sizes: [[2, 2], [4, 2]], plain: true,
     needs: () => ["sleep"],
     draw(b) {
-      const top = heading(b, "Sleep", metricById("sleep").icon);
+      const top = heading(b, b.d.waiting("sleep") ? "Yesterday" : "Sleep", metricById("sleep").icon);
       refreshControl(top, b.d);
       const sleep = b.d.now("sleep");
       const show = (parent: WidgetContainer, size: number) => {
@@ -540,7 +541,7 @@ export const BLOCKS: Record<string, Block> = {
     name: "Body signals", group: "Body", about: "Which vitals are outside your usual range today", sizes: [[2, 2], [4, 1], [4, 2]],
     needs: () => SIGNALS,
     draw(b) {
-      const list = SIGNALS.map((id) => ({ id, value: b.d.now(id), z: unusual(b.d, id, b.d.today) }));
+      const list = SIGNALS.map((id) => ({ id, value: b.d.now(id), z: unusual(b.d, id, b.d.dayOf(id)) }));
       const known = list.flatMap((s) => (s.z === null ? [] : [{ ...s, z: s.z }]));
       const outside = known.filter((s) => Math.abs(s.z) > 1.5);
       const summary = !known.length ? "No data yet" : outside.length ? `${outside.length} outside usual` : "All in your usual range";
@@ -741,7 +742,7 @@ export const BLOCKS: Record<string, Block> = {
 
   // ----- Extras -----
   updated: {
-    name: "Refresh", group: "Extras", about: "When data was last fetched. Tap it to fetch again", sizes: [[1, 1], [2, 1]], plain: true,
+    name: "Refresh", group: "Overview", about: "When data was last fetched. Tap it to fetch again", sizes: [[1, 1], [2, 1]], plain: true,
     needs: () => [],
     draw(b) {
       b.box.addSpacer();

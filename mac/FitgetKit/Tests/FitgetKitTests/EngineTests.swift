@@ -24,6 +24,7 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(Set(catalog.order), Set(catalog.blocks.keys))
         XCTAssertFalse(catalog.presets.isEmpty)
         XCTAssertEqual(catalog.scopes.count, 4)
+        XCTAssertEqual(Set(catalog.defaults.keys), Set(SizeName.allCases.map(\.rawValue)))
         for preset in catalog.presets { XCTAssertNil(try engine.problem(with: preset), preset.name) }
     }
 
@@ -32,7 +33,7 @@ final class EngineTests: XCTestCase {
         for preset in try engine.catalog().presets {
             let node = try engine.draw(preset, frame: frames[preset.size] ?? .zero)
             XCTAssertEqual(node.type, "widget")
-            XCTAssertFalse(node.texts.isEmpty, preset.name)
+            XCTAssertFalse(node.texts.isEmpty && node.symbols.isEmpty, preset.name)
             for symbol in node.symbols { XCTAssertNotNil(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), "\(preset.name): \(symbol)") }
         }
     }
@@ -54,6 +55,14 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(moved.design?.items.first?.x, 3)
         let outside = try engine.edit("moveBlock", design: medium, [0, 9, 9])
         XCTAssertNotEqual(outside.design?.items.first?.x, 9)
+    }
+
+    func testTheLibraryFindsBlocksAndSaysWhichSizeTheyNeed() throws {
+        let small = Design(name: "Test", size: .small, items: [Item(block: "today", x: 0, y: 0, w: 2, h: 2)])
+        let found = try engine.find(small, topic: "Sleep", query: "")
+        XCTAssertEqual(found.first?.item.block, "sleep")
+        XCTAssertEqual(found.first?.needs, .medium)
+        for block in found { XCTAssertGreaterThan(try engine.drawBlock(block.item).size.width, 0, block.name) }
     }
 
     func testInspectionAndGeometry() throws {
@@ -109,6 +118,8 @@ final class EngineTests: XCTestCase {
         for look in Look.allCases {
             let renderer = ImageRenderer(content: WidgetPreview(node: node, look: look, size: CGSize(width: 344, height: 164)))
             XCTAssertNotNil(renderer.cgImage, look.rawValue)
+            let zoomed = ImageRenderer(content: WidgetPreview(node: node, look: look, size: CGSize(width: 344, height: 164), scale: 2))
+            XCTAssertEqual(zoomed.cgImage?.width, 688, look.rawValue)
         }
     }
 }
@@ -140,6 +151,47 @@ final class LibraryTests: XCTestCase {
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         try Data(#"[{"name":"Good","size":"small","theme":"auto","items":[]},{"name":1}]"#.utf8).write(to: place.appending(path: "designs.json"))
         XCTAssertEqual(Library(folder: place).designs().map(\.name), ["Good"])
+    }
+}
+
+final class SharedFolderTests: XCTestCase {
+    let files = FileManager.default
+    var place = FileManager.default.temporaryDirectory
+
+    override func setUpWithError() throws {
+        place = files.temporaryDirectory.appending(path: "fitget-shared-\(UUID().uuidString)")
+        try files.createDirectory(at: place, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: place.appending(path: "locked").path)
+        try? files.removeItem(at: place)
+    }
+
+    func testAWorkingGroupIsUsed() {
+        let group = place.appending(path: "group"), support = place.appending(path: "support")
+        SharedFolder.prepare(container: group, support: support)
+        XCTAssertEqual(SharedFolder.choose(container: group, support: support), group)
+    }
+
+    func testARefusedGroupFallsBackAndSavingStillWorks() throws {
+        let locked = place.appending(path: "locked"), support = place.appending(path: "support")
+        try files.createDirectory(at: locked, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o500])
+        SharedFolder.prepare(container: locked.appending(path: "group"), support: support)
+        let folder = SharedFolder.choose(container: locked.appending(path: "group"), support: support)
+        XCTAssertEqual(folder, support)
+        try Library(folder: folder, phone: PhoneFolder(url: place)).save(Design(name: "Kept", size: .small))
+        XCTAssertEqual(Library(folder: folder).designs().map(\.name), ["Kept"])
+    }
+
+    func testDesignsMoveOnceTheGroupWorks() throws {
+        let group = place.appending(path: "group"), support = place.appending(path: "support")
+        try files.createDirectory(at: support, withIntermediateDirectories: true)
+        try Data().write(to: support.appending(path: SharedFolder.note))
+        try Library(folder: support).save(Design(name: "Kept", size: .small))
+        SharedFolder.prepare(container: group, support: support)
+        XCTAssertEqual(SharedFolder.choose(container: group, support: support), group)
+        XCTAssertEqual(Library(folder: group).designs().map(\.name), ["Kept"])
     }
 }
 

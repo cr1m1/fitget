@@ -94,8 +94,20 @@ public struct Catalog: Decodable, Sendable {
     public var themeOrder: [String]
     public var hues: [String: [String]]
     public var presets: [Design]
+    /// The built-in design for each size, for widgets with nothing saved yet.
+    public var defaults: [String: Design]
+    public var topics: [String]
     public var scopes: [String]
     public var ranges: [String: String]
+}
+
+/// A block the library offers: set to the metric that was asked for, at its preview's size.
+public struct Found: Decodable, Sendable, Identifiable {
+    public var item: Item
+    public var group: String, name: String, about: String
+    /// The widget size the block takes in the current design, or nil when even a large widget is full.
+    public var needs: SizeName?
+    public var id: String { item.block }
 }
 
 /// The answer to an edit: a new design, or a sentence saying why it couldn't happen.

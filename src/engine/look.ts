@@ -77,6 +77,13 @@ export function figure(parent: WidgetContainer, value: string, size: number, col
   });
 }
 
+/** The largest size up to `most` at which a figure fits this width. Text that shrinks by itself ends in dots first. */
+export function figureSize(value: string, width: number, most: number) {
+  const count = (pattern: RegExp) => (value.match(pattern) ?? []).length;
+  const needed = count(/\d/g) * most * 0.66 + count(/[.,:+−]/g) * most * 0.27 + count(/[a-z%°]/gi) * 8 + count(/\s/g) * 2;
+  return Math.min(most, Math.max(9, Math.floor((most * width) / needed)));
+}
+
 /** A filled pill made from an empty stack. */
 export function bar(parent: WidgetContainer, width: number, height: number, color: Color, radius = Math.min(width, height) / 2) {
   const shape = parent.addStack();

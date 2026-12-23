@@ -68,7 +68,7 @@ public struct Node: Codable, Hashable, Sendable {
     public var progress: Ring?
     public var backgroundGradient: Gradient?
     public var children: [Node]?
-    public var axis, align, value, symbol: String?
+    public var axis, align, value, symbol, backgroundStyle: String?
     public var spacing, length, cornerRadius, minimumScaleFactor: CGFloat?
     public var lineLimit: Int?
     public var padding: [Double]?

@@ -153,6 +153,11 @@ public final class Engine: @unchecked Sendable {
         return (node, node.extent ?? CGSize(width: 100, height: 100))
     }
 
+    /// The library's blocks for a topic and some words, from src/engine/editor.ts.
+    public func find(_ design: Design, topic: String, query: String) throws -> [Found] {
+        try decode([Found].self, "find", [try json(design), topic, query])
+    }
+
     /// The sentence that says why a design can't be drawn, or nil when it can.
     public func problem(with design: Design) throws -> String? {
         let value = try call("check", [try json(design)])
@@ -198,6 +203,9 @@ public final class Engine: @unchecked Sendable {
     public func load(_ design: Design, maxAge: Double = 5 * 60_000, inWidget: Bool) async throws -> String {
         try await settle("load", [try json(design), maxAge, inWidget])
     }
+
+    /// Fetches everything Google has, for the designer's library. Returns history JSON.
+    public func loadAll(maxAge: Double = 5 * 60_000) async throws -> String { try await settle("loadAll", [maxAge]) }
 
     /// Finishes a Google sign-in with the code from the loopback redirect. The login lands in the host's secrets.
     public func signIn(code: String, verifier: String, redirect: String, client: GoogleClient) async throws {

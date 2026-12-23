@@ -404,8 +404,21 @@ var HealthData = class {
     const known = cache[day];
     return known !== void 0 ? known : cache[day] = metricById(id).at(this, day);
   }
+  /**
+   * Today's value. Sleep and vitals only arrive once you wake up, so until then this is yesterday's.
+   * Running totals such as steps start again at midnight, so they never fall back.
+   */
   now(id) {
-    return this.on(id, this.today);
+    return this.on(id, this.dayOf(id));
+  }
+  /** The day now() reads. */
+  dayOf(id) {
+    const yesterday = addDays(this.today, -1);
+    return !metricById(id).total && this.on(id, this.today) === null && this.on(id, yesterday) !== null ? yesterday : this.today;
+  }
+  /** Whether now() is still showing yesterday. */
+  waiting(id) {
+    return this.dayOf(id) !== this.today;
   }
   /** The last n days, oldest first, ending today. */
   days(n) {
@@ -550,6 +563,11 @@ function figure(parent, value, size, color = ink()) {
     if (isUnit) box.setPadding(0, 0, (size - unitSize) * 0.22, 0);
     text(box, part.trim(), Font.semiboldRoundedSystemFont(isUnit ? unitSize : size), isUnit ? muted() : color);
   });
+}
+function figureSize(value, width, most) {
+  const count2 = (pattern) => (value.match(pattern) ?? []).length;
+  const needed = count2(/\d/g) * most * 0.66 + count2(/[.,:+−]/g) * most * 0.27 + count2(/[a-z%°]/gi) * 8 + count2(/\s/g) * 2;
+  return Math.min(most, Math.max(9, Math.floor(most * width / needed)));
 }
 function bar(parent, width, height, color, radius = Math.min(width, height) / 2) {
   const shape = parent.addStack();
@@ -705,16 +723,17 @@ var rangeOption = (value, list = RANGES) => ({ kind: "range", value, list });
 var goalOption = { kind: "goal" };
 var goalOf = (o) => o.goal ?? metricById(o.metric).goal ?? 1;
 var met = (id, value, goal) => value !== null && (metricById(id).better < 0 ? value <= goal : value >= goal);
-function reading(b, id, value, size, note) {
+function reading(b, id, size) {
+  const value = b.d.now(id);
   if (value === null) return void small(b.box, "No data yet");
-  figure(b.box, format(id, value), size);
-  if (note) small(b.box, note, muted(), 10);
+  figure(b.box, format(id, value), size, b.d.waiting(id) ? muted() : ink());
 }
+var noteFor = (b, id, note) => b.d.waiting(id) ? "Yesterday" : note;
 var BLOCKS = {
   // ----- Any metric -----
   number: {
     name: "Number",
-    group: "Any metric",
+    group: "Charts",
     about: "Today's value, with your usual next to it",
     sizes: [[1, 1], [2, 1]],
     options: { metric: metricOption("hrv") },
@@ -724,18 +743,18 @@ var BLOCKS = {
       if (b.cols === 1) {
         icon(b.box, metricById(metric).icon, 12, b.color());
         b.box.addSpacer();
-        figure(b.box, format(metric, value), 16);
+        figure(b.box, format(metric, value), figureSize(format(metric, value), b.w, 16), b.d.waiting(metric) ? muted() : ink());
         return void small(b.box, shortName(metric), muted(), 9);
       }
       const usual = b.d.usual(metric);
-      heading(b, shortName(metric), metricById(metric).icon, usual === null ? null : `Usual ${format(metric, usual)}`);
+      heading(b, shortName(metric), metricById(metric).icon, noteFor(b, metric, usual === null ? null : `Usual ${format(metric, usual)}`));
       b.box.addSpacer();
-      reading(b, metric, value, 20);
+      reading(b, metric, 20);
     }
   },
   trend: {
     name: "Trend line",
-    group: "Any metric",
+    group: "Charts",
     about: "The shape over time, with your usual range shaded",
     sizes: [[2, 1], [2, 2], [4, 1], [4, 2]],
     options: { metric: metricOption("hrv"), range: rangeOption(30) },
@@ -743,28 +762,27 @@ var BLOCKS = {
       const { metric, range } = b.o;
       const list = buckets(b.d, metric, range);
       const band = range <= 31 ? usualBand(b.d, metric) : null;
-      const value = b.d.now(metric);
       if (b.rows === 1) {
         const line = row(b.box);
         const side = column(line);
-        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.48), b.h);
+        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.56), b.h);
         heading({ ...b, box: side }, shortName(metric), metricById(metric).icon);
         side.addSpacer();
-        reading({ ...b, box: side }, metric, value, 18);
+        reading({ ...b, box: side }, metric, 18);
         line.addSpacer();
-        lineChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.46), b.h - 4, { band });
+        lineChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.4), b.h - 4, { band });
         return;
       }
-      heading(b, shortName(metric), metricById(metric).icon, rangeName(range));
+      heading(b, shortName(metric), metricById(metric).icon, noteFor(b, metric, rangeName(range)));
       b.box.addSpacer(2);
-      reading(b, metric, value, 22);
+      reading(b, metric, 22);
       b.box.addSpacer();
       lineChart(b.box, list, b.hue, b.w, b.h - 54, { band });
     }
   },
   bars: {
     name: "Bars",
-    group: "Any metric",
+    group: "Charts",
     about: "Days, weeks or months side by side",
     sizes: [[2, 1], [2, 2], [4, 1], [4, 2]],
     options: { metric: metricOption("steps", COUNTABLE), range: rangeOption(7) },
@@ -775,24 +793,24 @@ var BLOCKS = {
       if (b.rows === 1) {
         const line = row(b.box);
         const side = column(line);
-        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.48), b.h);
+        side.size = new Size(b.w * (b.cols === 4 ? 0.3 : 0.56), b.h);
         heading({ ...b, box: side }, shortName(metric), metricById(metric).icon);
         side.addSpacer();
-        reading({ ...b, box: side }, metric, b.d.now(metric), 18);
+        reading({ ...b, box: side }, metric, 18);
         line.addSpacer();
-        barChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.46), b.h - 4);
+        barChart(line, list, b.hue, b.w * (b.cols === 4 ? 0.66 : 0.4), b.h - 4);
         return;
       }
-      heading(b, shortName(metric), metricById(metric).icon, mean === null ? null : `Avg ${format(metric, mean)}`);
+      heading(b, shortName(metric), metricById(metric).icon, noteFor(b, metric, mean === null ? null : `Avg ${format(metric, mean)}`));
       b.box.addSpacer(2);
-      reading(b, metric, b.d.now(metric), 22);
+      reading(b, metric, 22);
       b.box.addSpacer();
       barChart(b.box, list, b.hue, b.w, b.h - 54, { labels: range === 7 || range === 365 || range === 14 && b.cols === 4 });
     }
   },
   goal: {
     name: "Goal ring",
-    group: "Any metric",
+    group: "Charts",
     about: "How close today is to your goal",
     sizes: [[1, 1], [2, 1], [2, 2]],
     options: { metric: metricOption("steps", WITH_GOAL), goal: goalOption },
@@ -832,7 +850,7 @@ var BLOCKS = {
   },
   calendar: {
     name: "Calendar",
-    group: "Any metric",
+    group: "Charts",
     about: "Months at a glance. Stronger color is a higher value",
     sizes: [[2, 2], [4, 1], [4, 2]],
     options: { metric: metricOption("steps") },
@@ -858,7 +876,7 @@ var BLOCKS = {
   },
   compare: {
     name: "Then and now",
-    group: "Any metric",
+    group: "Charts",
     about: "This period against the one before it",
     sizes: [[2, 1], [2, 2]],
     options: { metric: metricOption("steps", COUNTABLE), range: rangeOption(7, [7, 30, 90]) },
@@ -896,7 +914,7 @@ var BLOCKS = {
   },
   records: {
     name: "Range",
-    group: "Any metric",
+    group: "Charts",
     about: "Your lowest, average and highest day",
     sizes: [[2, 1], [2, 2], [4, 1]],
     options: { metric: metricOption("restingHr"), range: rangeOption(90) },
@@ -928,7 +946,7 @@ var BLOCKS = {
   },
   streak: {
     name: "Streak",
-    group: "Any metric",
+    group: "Charts",
     about: "Days in a row at your goal",
     sizes: [[1, 1], [2, 1], [4, 1]],
     options: { metric: metricOption("steps", WITH_GOAL), goal: goalOption },
@@ -959,7 +977,7 @@ var BLOCKS = {
   },
   weekdays: {
     name: "Weekday pattern",
-    group: "Any metric",
+    group: "Charts",
     about: "Your average Monday to Sunday",
     sizes: [[2, 2], [4, 1], [4, 2]],
     options: { metric: metricOption("steps", COUNTABLE), range: rangeOption(90, [30, 90, 365]) },
@@ -990,7 +1008,7 @@ var BLOCKS = {
   },
   table: {
     name: "Long view",
-    group: "Dashboards",
+    group: "Overview",
     about: "Several metrics across today, a week, a month and longer",
     sizes: [[4, 2], [4, 4]],
     options: { set: { kind: "choice", value: "Overview", list: ["Overview", "Sleep", "Body", "Activity", "Food"] } },
@@ -1027,7 +1045,7 @@ var BLOCKS = {
   },
   changes: {
     name: "What changed",
-    group: "Dashboards",
+    group: "Overview",
     about: "The biggest shifts this week against your last month",
     sizes: [[2, 2], [4, 2]],
     needs: () => CHANGE_METRICS,
@@ -1055,7 +1073,7 @@ var BLOCKS = {
   },
   link: {
     name: "Connection",
-    group: "Dashboards",
+    group: "Overview",
     about: "Does one thing go with another? Compares your high and low days",
     sizes: [[2, 2], [4, 1], [4, 2]],
     options: {
@@ -1093,13 +1111,13 @@ var BLOCKS = {
   // ----- Sleep -----
   today: {
     name: "Today",
-    group: "Dashboards",
+    group: "Overview",
     about: "Sleep, HRV and food in one small block",
     sizes: [[2, 2]],
     plain: true,
     needs: () => ["sleep", "hrv", "eaten"],
     draw(b) {
-      const top = heading(b, "Sleep", metricById("sleep").icon);
+      const top = heading(b, b.d.waiting("sleep") ? "Yesterday" : "Sleep", metricById("sleep").icon);
       refreshControl(top, b.d);
       b.box.addSpacer(3);
       const sleep = b.d.now("sleep");
@@ -1125,7 +1143,7 @@ var BLOCKS = {
     plain: true,
     needs: () => ["sleep"],
     draw(b) {
-      const top = heading(b, "Sleep", metricById("sleep").icon);
+      const top = heading(b, b.d.waiting("sleep") ? "Yesterday" : "Sleep", metricById("sleep").icon);
       refreshControl(top, b.d);
       const sleep = b.d.now("sleep");
       const show = (parent, size) => {
@@ -1284,7 +1302,7 @@ var BLOCKS = {
     sizes: [[2, 2], [4, 1], [4, 2]],
     needs: () => SIGNALS,
     draw(b) {
-      const list = SIGNALS.map((id) => ({ id, value: b.d.now(id), z: unusual(b.d, id, b.d.today) }));
+      const list = SIGNALS.map((id) => ({ id, value: b.d.now(id), z: unusual(b.d, id, b.d.dayOf(id)) }));
       const known = list.flatMap((s) => s.z === null ? [] : [{ ...s, z: s.z }]);
       const outside = known.filter((s) => Math.abs(s.z) > 1.5);
       const summary = !known.length ? "No data yet" : outside.length ? `${outside.length} outside usual` : "All in your usual range";
@@ -1512,7 +1530,7 @@ var BLOCKS = {
   // ----- Extras -----
   updated: {
     name: "Refresh",
-    group: "Extras",
+    group: "Overview",
     about: "When data was last fetched. Tap it to fetch again",
     sizes: [[1, 1], [2, 1]],
     plain: true,
@@ -1604,6 +1622,7 @@ function widgetSize(size) {
   const [short, wide, tall] = screen >= 428 ? [170, 364, 382] : screen >= 390 ? [158, 338, 354] : screen >= 375 ? [155, 329, 345] : [141, 292, 311];
   return { small: [short, short], medium: [wide, short], large: [wide, tall] }[size];
 }
+var MAC_FRAMES = { small: [164, 164], medium: [344, 164], large: [344, 344] };
 function areaSize(size, { w, h }, frame = widgetSize(size)) {
   const { cols, rows } = SIZES[size];
   const [width, height] = frame;
@@ -1657,7 +1676,7 @@ function drawDesign(design, d, frame = widgetSize(design.size)) {
 function drawBlock(box, it, d) {
   const block = blockById(it.block);
   const pad2 = block.plain ? 2 : it.w === 1 ? 8 : 10;
-  const [vertical, horizontal] = [block.plain ? 1 : 8, pad2];
+  const [vertical, horizontal] = [block.plain ? 1 : it.h === 1 ? 7 : 8, pad2];
   box.layoutVertically();
   box.setPadding(vertical, horizontal, vertical, horizontal);
   if (!block.plain) {
@@ -1685,12 +1704,13 @@ var editor_exports = {};
 __export(editor_exports, {
   NO_COLOR: () => NO_COLOR,
   OPTION_NAMES: () => OPTION_NAMES,
+  TOPICS: () => TOPICS,
   addBlock: () => addBlock,
-  blockGroups: () => blockGroups,
   clone: () => clone,
   commit: () => commit,
   copy: () => copy,
   duplicateBlock: () => duplicateBlock,
+  findBlocks: () => findBlocks,
   fits: () => fits,
   moveBlock: () => moveBlock,
   plainText: () => plainText,
@@ -1700,6 +1720,7 @@ __export(editor_exports, {
   resizeWidget: () => resizeWidget,
   room: () => room,
   setOption: () => setOption,
+  sizeFor: () => sizeFor,
   startHistory: () => startHistory,
   undo: () => undo,
   valid: () => valid
@@ -1725,18 +1746,32 @@ function room(design, w, h, near = { x: 0, y: 0 }, skip) {
   const away = (p) => Math.abs(p.x - near.x) + Math.abs(p.y - near.y);
   return places.sort((a, b) => away(a) - away(b))[0] ?? null;
 }
-function addBlock(design, block, near, options) {
-  const sizes = blockById(block).sizes;
-  const preferred = [...sizes].sort((a, b) => (a.join() === "2,2" ? -1 : 0) - (b.join() === "2,2" ? -1 : 0));
-  for (const [w, h] of preferred) {
+var ORDER = ["small", "medium", "large"];
+var title = (size) => size.charAt(0).toUpperCase() + size.slice(1);
+var preferred = (block) => [...blockById(block).sizes].sort((a, b) => (a.join() === "2,2" ? -1 : 0) - (b.join() === "2,2" ? -1 : 0));
+function spot(design, block, near) {
+  const sizes = preferred(block);
+  for (const [w, h] of sizes) {
     const blocked = near && !fits(design, { ...near, w, h }) && sizes.some(([a, b]) => fits(design, { ...near, w: a, h: b }));
     const place2 = blocked ? null : room(design, w, h, near ?? void 0);
-    if (!place2) continue;
-    const next = copy(design);
-    next.items.push({ block, ...place2, w, h, ...options && { options } });
-    return { design: next, selected: next.items.length - 1 };
+    if (place2) return { ...place2, w, h };
   }
-  return { message: design.size === "large" ? "No room. Remove or shrink a block first." : "No room. Remove a block or pick a larger widget." };
+  return null;
+}
+function sizeFor(design, block) {
+  return ORDER.slice(ORDER.indexOf(design.size)).find((size) => spot({ ...design, size }, block, null)) ?? null;
+}
+function addBlock(design, block, near, options) {
+  const size = sizeFor(design, block);
+  const place2 = size && spot({ ...design, size }, block, near);
+  if (!place2) return { message: "This widget is full. Remove or shrink a block to make room." };
+  const next = { ...copy(design), size };
+  next.items.push({ block, ...place2, ...options && { options } });
+  return {
+    design: next,
+    selected: next.items.length - 1,
+    ...size !== design.size && { message: `${blockById(block).name} needs more room, so your widget is now ${title(size)}.` }
+  };
 }
 function removeBlock(design, index) {
   const next = copy(design);
@@ -1777,13 +1812,25 @@ function duplicateBlock(design, index) {
   return { design: next, selected: next.items.length - 1 };
 }
 function resizeWidget(design, size) {
-  const { cols, rows } = SIZES[size];
-  const keep = design.items.filter((it) => it.x + it.w <= cols && it.y + it.h <= rows);
-  const lost = design.items.length - keep.length;
+  const next = { ...copy(design), size, items: [] };
+  let lost = 0;
+  for (const it of clone(design.items).sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const smaller = blockById(it.block).sizes.filter(([w, h]) => w <= it.w && h <= it.h).sort((a, b) => b[0] * b[1] - a[0] * a[1]);
+    let found = null;
+    for (const [w, h] of smaller) {
+      const place2 = room(next, w, h, it);
+      if (place2) {
+        found = { ...place2, w, h };
+        break;
+      }
+    }
+    if (found) next.items.push({ ...it, ...found });
+    else lost++;
+  }
   return {
-    design: { ...copy(design), size, items: clone(keep) },
+    design: next,
     selected: null,
-    ...lost && { message: `${lost} ${lost === 1 ? "block" : "blocks"} didn't fit. Undo brings ${lost === 1 ? "it" : "them"} back.` }
+    ...lost && { message: `Removed ${lost} ${lost === 1 ? "block that doesn't" : "blocks that don't"} fit in a ${size} widget.` }
   };
 }
 function setOption(design, index, key, value, standard) {
@@ -1812,7 +1859,27 @@ function redo(history) {
 var OPTION_NAMES = { metric: "Shows", second: "Second", third: "Third", other: "Against", when: "Compare", range: "Period", goal: "Daily goal", set: "Metrics" };
 var NO_COLOR = /* @__PURE__ */ new Set(["rings", "table", "changes", "updated"]);
 var plainText = (text2) => text2.normalize("NFKD").toLowerCase();
-var blockGroups = () => ["All", ...new Set(Object.values(BLOCKS).map((b) => b.group))];
+var TOPICS = ["All", "Overview", "Sleep", "Body", "Activity", "Food", "Charts"];
+function findBlocks(topic, query = "") {
+  const words = plainText(query.trim());
+  const about = topic === "Overview" || topic === "Charts" ? void 0 : TABLES[topic];
+  const found = Object.entries(BLOCKS).flatMap(([id, block]) => {
+    const metric = block.group === "Charts" ? block.options?.metric : void 0;
+    const list = metric?.kind === "metric" ? metric.list : [];
+    const own = topic === "All" || block.group === topic;
+    const allowed = own ? list : list.filter((m) => about?.includes(m));
+    if (!own && !allowed.length) return [];
+    const standard = String(metric?.value ?? "");
+    const first = own || allowed.includes(standard) ? standard : about?.find((m) => allowed.includes(m)) ?? standard;
+    const named = !words || plainText(`${block.name} ${block.about} ${block.group}`).includes(words);
+    const match = words ? allowed.find((m) => plainText(METRICS[m]?.name ?? "").includes(words)) : void 0;
+    if (!named && !match) return [];
+    const shows = match ?? first;
+    const [w, h] = preferred(id)[0] ?? [1, 1];
+    return [{ block: id, group: block.group, w, h, ...shows !== standard && { options: { metric: shows } } }];
+  });
+  return about ? [...found.filter((f) => f.group === topic), ...found.filter((f) => f.group !== topic)] : found;
+}
 
 // src/engine/history.ts
 var YEAR = 365;
@@ -1882,57 +1949,87 @@ async function loadHistory(types, { maxAge, inWidget }) {
 
 // src/engine/presets.ts
 var place = (block, x, y, w, h, options) => ({ block, x, y, w, h, ...options && { options } });
+var preset = (size) => (name, theme, ...items) => ({ name, size, theme, items });
+var [small2, medium, large] = [preset("small"), preset("medium"), preset("large")];
 var PRESETS = [
-  { name: "Morning check", size: "large", theme: "auto", items: [
+  // ----- Small: one thing at a glance -----
+  small2("Pocket", "auto", place("today", 0, 0, 2, 2)),
+  small2("Last night", "night", place("sleep", 0, 0, 2, 2)),
+  small2("Recovery", "black", place("recovery", 0, 0, 2, 2)),
+  small2("Step goal", "auto", place("goal", 0, 0, 2, 2, { metric: "steps" })),
+  small2("Four numbers", "auto", place("number", 0, 0, 1, 1, { metric: "sleep" }), place("number", 1, 0, 1, 1, { metric: "hrv" }), place("number", 0, 1, 1, 1, { metric: "restingHr" }), place("number", 1, 1, 1, 1, { metric: "steps" })),
+  small2("Four goals", "black", place("goal", 0, 0, 1, 1, { metric: "steps" }), place("goal", 1, 0, 1, 1, { metric: "zone" }), place("goal", 0, 1, 1, 1, { metric: "sleep" }), place("goal", 1, 1, 1, 1, { metric: "water" })),
+  small2("Bedtime", "night", place("tonight", 0, 0, 2, 1), place("debt", 0, 1, 2, 1)),
+  small2("Balance", "sky", place("debt", 0, 0, 2, 1), place("goal", 0, 1, 1, 1, { metric: "steps" }), place("goal", 1, 1, 1, 1, { metric: "protein" })),
+  small2("Heart", "plum", place("trend", 0, 0, 2, 1, { metric: "restingHr" }), place("trend", 0, 1, 2, 1, { metric: "hrv" })),
+  small2("Step week", "auto", place("bars", 0, 0, 2, 2, { metric: "steps" })),
+  small2("Calories", "sand", place("macros", 0, 0, 2, 2)),
+  small2("Water", "sky", place("goal", 0, 0, 2, 2, { metric: "water" })),
+  small2("On a streak", "forest", place("streak", 0, 0, 2, 1, { metric: "steps" }), place("rings", 0, 1, 2, 1, { metric: "steps", second: "zone", third: "activeKcal" })),
+  small2("Weigh-in", "auto", place("weight", 0, 0, 2, 2)),
+  // ----- Medium: one topic, or two side by side -----
+  medium("Glance", "auto", place("sleep", 0, 0, 2, 2), place("number", 2, 0, 2, 1, { metric: "hrv" }), place("macros", 2, 1, 2, 1)),
+  medium("Sleep week", "night", place("sleep", 0, 0, 4, 2)),
+  medium("Ready today", "black", place("recovery", 0, 0, 2, 2), place("signals", 2, 0, 2, 2)),
+  medium("Three rings", "black", place("rings", 0, 0, 4, 2)),
+  medium("Move", "forest", place("goal", 0, 0, 2, 2, { metric: "steps" }), place("load", 2, 0, 2, 1), place("workouts", 2, 1, 2, 1)),
+  medium(
+    "Eight numbers",
+    "auto",
+    ...["sleep", "hrv", "restingHr", "recovery"].map((metric, x) => place("number", x, 0, 1, 1, { metric })),
+    ...["steps", "zone", "eaten", "water"].map((metric, x) => place("goal", x, 1, 1, 1, { metric }))
+  ),
+  medium("Food today", "sand", place("macros", 0, 0, 2, 2), place("goal", 2, 0, 2, 1, { metric: "protein" }), place("goal", 2, 1, 2, 1, { metric: "water" })),
+  medium("In and out", "sand", place("energy", 0, 0, 4, 2)),
+  medium("Wind down", "night", place("schedule", 0, 0, 2, 2), place("tonight", 2, 0, 2, 1), place("regularity", 2, 1, 2, 1)),
+  medium("Heart lines", "plum", place("trend", 0, 0, 2, 2, { metric: "restingHr" }), place("trend", 2, 0, 2, 2, { metric: "hrv" })),
+  medium("Year of steps", "auto", place("calendar", 0, 0, 4, 2, { metric: "steps" })),
+  medium("The big table", "auto", place("table", 0, 0, 4, 2, { set: "Overview" })),
+  medium("What changed", "sky", place("changes", 0, 0, 2, 2), place("link", 2, 0, 2, 2, { metric: "steps", other: "sleep" })),
+  medium("Weight trend", "auto", place("weight", 0, 0, 4, 2)),
+  // ----- Large: the whole picture -----
+  large(
+    "Morning check",
+    "auto",
     place("recovery", 0, 0, 2, 2),
     place("signals", 2, 0, 2, 2),
     place("sleep", 0, 2, 2, 2),
     place("tonight", 2, 2, 2, 1),
     place("debt", 2, 3, 2, 1)
-  ] },
-  { name: "Sleep lab", size: "large", theme: "night", items: [
-    place("sleep", 0, 0, 4, 2),
-    place("schedule", 0, 2, 2, 2),
-    place("debt", 2, 2, 2, 1),
-    place("regularity", 2, 3, 2, 1)
-  ] },
-  { name: "Long view", size: "large", theme: "auto", items: [
+  ),
+  large("Sleep lab", "night", place("sleep", 0, 0, 4, 2), place("schedule", 0, 2, 2, 2), place("debt", 2, 2, 2, 1), place("regularity", 2, 3, 2, 1)),
+  large(
+    "Long view",
+    "auto",
     place("table", 0, 0, 4, 2, { set: "Overview" }),
     place("bars", 0, 2, 2, 2, { metric: "steps", range: 365 }),
     place("trend", 2, 2, 2, 2, { metric: "hrv", range: 365 })
-  ] },
-  { name: "Fuel", size: "large", theme: "sand", items: [
+  ),
+  large(
+    "Fuel",
+    "sand",
     place("macros", 0, 0, 2, 2),
     place("energy", 2, 0, 2, 2),
     place("weight", 0, 2, 2, 2),
     place("proteinWeight", 2, 2, 2, 1),
     place("goal", 2, 3, 2, 1, { metric: "water" })
-  ] },
-  { name: "Training", size: "large", theme: "forest", items: [
+  ),
+  large(
+    "Training",
+    "forest",
     place("rings", 0, 0, 4, 1, { metric: "steps", second: "zone", third: "activeKcal" }),
     place("load", 0, 1, 2, 2),
     place("workouts", 2, 1, 2, 2),
     place("calendar", 0, 3, 4, 1, { metric: "zone" })
-  ] },
-  { name: "Patterns", size: "large", theme: "plum", items: [
+  ),
+  large(
+    "Patterns",
+    "plum",
     place("link", 0, 0, 2, 2, { metric: "steps", other: "sleep" }),
     place("link", 2, 0, 2, 2, { metric: "sleep", other: "hrv", when: "Same day" }),
     place("changes", 0, 2, 2, 2),
     place("weekdays", 2, 2, 2, 2, { metric: "sleep" })
-  ] },
-  { name: "Glance", size: "medium", theme: "auto", items: [
-    place("sleep", 0, 0, 2, 2),
-    place("number", 2, 0, 2, 1, { metric: "hrv" }),
-    place("macros", 2, 1, 2, 1)
-  ] },
-  { name: "Eight numbers", size: "medium", theme: "auto", items: [
-    ...["sleep", "hrv", "restingHr", "recovery"].map((metric, x) => place("number", x, 0, 1, 1, { metric })),
-    ...["steps", "zone", "eaten", "water"].map((metric, x) => place("goal", x, 1, 1, 1, { metric }))
-  ] },
-  { name: "Year of steps", size: "medium", theme: "auto", items: [place("calendar", 0, 0, 4, 2, { metric: "steps" })] },
-  { name: "Pocket", size: "small", theme: "auto", items: [place("today", 0, 0, 2, 2)] },
-  { name: "Recovery", size: "small", theme: "black", items: [place("recovery", 0, 0, 2, 2)] },
-  { name: "Balance", size: "small", theme: "sky", items: [place("debt", 0, 0, 2, 1), place("goal", 0, 1, 1, 1, { metric: "steps" }), place("goal", 1, 1, 1, 1, { metric: "protein" })] }
+  )
 ];
 
 // src/engine/api.ts
@@ -1948,6 +2045,7 @@ var api = {
   HealthData,
   GAP,
   PADDING,
+  MAC_FRAMES,
   addDays,
   localDay,
   today,
@@ -2032,11 +2130,16 @@ async function savedDesigns() {
   const here = files.read("designs") ?? [];
   return [...here.filter((design) => !sent.some((other) => sameDesign(design, other))), ...sent];
 }
-function chooseDesign(designs, family, parameter) {
+function readParameter(parameter, designs) {
+  const text2 = (parameter ?? "").trim();
+  const rest = /^(.*?)(?:^|[\s,]+)mac$/i.exec(text2)?.[1];
+  return rest === void 0 || designs.some((design) => sameName(design.name, text2)) ? { name: text2, mac: false } : { name: rest, mac: true };
+}
+function chooseDesign(designs, family, name = "") {
   const fits2 = designs.filter((design) => design.size === family);
-  if (parameter) {
-    const named = fits2.find((design) => sameName(design.name, parameter));
-    if (!named) throw new Error(`No ${family} design named "${parameter}"`);
+  if (name) {
+    const named = fits2.find((design) => sameName(design.name, name));
+    if (!named) throw new Error(`No ${family} design named "${name}"`);
     return named;
   }
   return fits2[fits2.length - 1] ?? DEFAULTS[family] ?? DEFAULTS.large;
@@ -2052,9 +2155,11 @@ async function runInWidget() {
       const { history } = await loadHistory([...new Set(LOCK_METRICS.flatMap((id) => metricById(id).needs))], { maxAge, inWidget: true });
       lock(widget = new ListWidget(), new HealthData(history));
     } else {
-      const design = chooseDesign(await savedDesigns(), family, args.widgetParameter);
+      const designs = await savedDesigns();
+      const { name, mac } = readParameter(args.widgetParameter, designs);
+      const design = chooseDesign(designs, family, name);
       const { history } = await loadHistory(typesFor(design), { maxAge, inWidget: true });
-      widget = drawDesign(design, new HealthData(history));
+      widget = drawDesign(design, new HealthData(history), mac ? MAC_FRAMES[design.size] : void 0);
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

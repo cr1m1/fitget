@@ -4,38 +4,47 @@ import Observation
 import SwiftUI
 import WidgetKit
 
-/// A screen to preview on: the Mac's own widget sizes, or an iPhone's in points.
-struct Device: Identifiable, Hashable {
-    static func == (lhs: Device, rhs: Device) -> Bool { lhs.id == rhs.id }
-    func hash(into hasher: inout Hasher) { hasher.combine(id) }
-
-    let id: String
-    let name: String
-    let small: CGSize, medium: CGSize, large: CGSize
-
-    func frame(_ size: SizeName) -> CGSize {
-        switch size {
-        case .small: small
-        case .medium: medium
-        case .large: large
+/// What the canvas shows: the widget up close to edit, or in place on a device at its true size.
+enum StageMode: String, CaseIterable, Identifiable {
+    case edit, iphone, mac
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .edit: "Edit"
+        case .iphone: "On iPhone"
+        case .mac: "On Mac"
         }
     }
 
-    /// iPhone widget sizes from Apple's guidelines, the same table as src/engine/designs.ts.
-    static func phone(_ id: String, _ name: String, _ short: CGFloat, _ wide: CGFloat, _ tall: CGFloat) -> Device {
-        Device(id: id, name: name, small: CGSize(width: short, height: short), medium: CGSize(width: wide, height: short), large: CGSize(width: wide, height: tall))
+    /// Widget sizes in points: a Mac's own, or an iPhone's from the table in src/engine/designs.ts.
+    func frame(_ size: SizeName) -> CGSize {
+        let sizes: (short: CGFloat, wide: CGFloat, tall: CGFloat) = self == .mac ? (164, 344, 344) : (158, 338, 354)
+        return CGSize(width: size == .small ? sizes.short : sizes.wide, height: size == .large ? sizes.tall : sizes.short)
     }
-
-    static let all: [Device] = [
-        Device(id: "mac", name: "Mac", small: CGSize(width: 164, height: 164), medium: CGSize(width: 344, height: 164), large: CGSize(width: 344, height: 344)),
-        phone("mini", "iPhone mini", 155, 329, 345),
-        phone("iphone", "iPhone", 158, 338, 354),
-        phone("plus", "iPhone Plus", 170, 364, 382),
-        phone("max", "iPhone Pro Max", 170, 364, 382),
-    ]
 }
 
+enum LibraryTab: String { case designs, blocks }
+
 struct Cell: Hashable { var x: Int, y: Int }
+
+/// A sentence for the person. Problems stay until they're read; news goes away by itself.
+struct Notice: Equatable, Identifiable {
+    enum Kind { case news, problem }
+    let id = UUID()
+    var text: String
+    var kind: Kind
+    var canUndo = false
+}
+
+/// The sheet after "Add to Mac" or "Send to iPhone": how it went, and what's left to do by hand.
+struct Guide: Identifiable {
+    enum Destination { case mac, iphone }
+    enum Delivery: Equatable { case done, byCode, failed(String) }
+    let id = UUID()
+    var destination: Destination
+    var delivery: Delivery
+    var design: Design
+}
 
 /// The designer's state: the design being edited, its undo history, and what it's drawn with.
 @MainActor @Observable final class Designer {
@@ -47,60 +56,87 @@ struct Cell: Hashable { var x: Int, y: Int }
     private var past: [Design] = []
     private var future: [Design] = []
     var selected: Int?
-    /// The empty cell picked on the stage, where the next block goes.
+    /// The empty cell picked on the canvas, where the next block goes.
     var target: Cell?
-    var look: Look = .light
-    var device = Device.all[0]
-    var message: String?
+
+    var tab: LibraryTab { didSet { Self.settings.set(tab.rawValue, forKey: "tab") } }
+    var mode: StageMode { didSet { Self.settings.set(mode.rawValue, forKey: "mode") } }
+    var look: Look { didSet { Self.settings.set(look.rawValue, forKey: "look") } }
+    var notice: Notice?
+    var guide: Guide?
+    var showSetup = false
 
     /// Health history as JSON: the real one once signed in, else nil for the sample year.
-    private(set) var history: String?
+    private(set) var history: String? { didSet { drawn.removeAll() } }
     private(set) var signedIn = false
+    /// Google no longer accepts the login. Saved numbers still show.
+    private(set) var expired = false
+    private(set) var waitingForGoogle = false
+    private(set) var loading = false
+    private(set) var updated: Date?
     private(set) var client: GoogleClient?
     private(set) var designs: [Design] = []
     private(set) var phoneDesigns: [Design] = []
-    var loading = false
 
     let library = Library()
     let secrets = SecretStore.standard
+    private static let settings = UserDefaults.standard
+
+    /// Drawings of designs and blocks, which the library asks for on every change.
+    private struct Picture: Hashable { var design: Design; var width: CGFloat; var height: CGFloat }
+    @ObservationIgnored private var drawn: [Picture: Node] = [:]
 
     init() {
+        let settings = Self.settings
+        tab = settings.string(forKey: "tab").flatMap(LibraryTab.init) ?? .designs
+        mode = settings.string(forKey: "mode").flatMap(StageMode.init) ?? .edit
+        look = settings.string(forKey: "look").flatMap(Look.init) ?? .light
+        SharedFolder.prepare()
         do {
             let engine = try Engine(host: SystemHost(secrets: secrets))
             self.engine = engine
             catalog = try engine.catalog()
             signedIn = engine.isSignedIn
             client = secrets.get("fitget.client").flatMap { try? JSONDecoder().decode(GoogleClient.self, from: Data($0.utf8)) }
-            if let first = catalog?.presets.first(where: { $0.size == .medium }) { design = first }
         } catch {
             problem = error.localizedDescription
         }
         reloadLibrary()
+        if let first = designs.last ?? catalog?.presets.first(where: { $0.size == .large }) { design = first }
     }
 
-    var frame: CGSize { device.frame(design.size) }
+    var frame: CGSize { mode.frame(design.size) }
     var canUndo: Bool { !past.isEmpty }
     var canRedo: Bool { !future.isEmpty }
+    var isEmpty: Bool { design.items.isEmpty }
+    /// Whether the library has this design exactly as it is now.
+    var isSaved: Bool { designs.contains(design) }
 
     func reloadLibrary() {
         designs = library.designs()
         phoneDesigns = library.phoneOnly()
     }
 
+    func say(_ text: String, _ kind: Notice.Kind = .news, canUndo: Bool = false) {
+        notice = Notice(text: text, kind: kind, canUndo: canUndo)
+        AccessibilityNotification.Announcement(text).post()
+    }
+
     // MARK: Editing
 
-    /// Runs one of the shared editing rules and keeps the result for undo, or shows why it couldn't happen.
+    /// Runs one of the shared editing rules and keeps the result for undo, or says why it couldn't happen.
     func apply(_ rule: String, _ more: [Any] = []) {
         guard let engine else { return }
         do {
             let result = try engine.edit(rule, design: design, more)
+            notice = nil
             if let next = result.design {
                 commit(next)
                 selected = result.selected
             }
-            message = result.message
+            if let message = result.message { say(message, result.design == nil ? .problem : .news, canUndo: result.design != nil) }
         } catch {
-            message = error.localizedDescription
+            say(error.localizedDescription, .problem)
         }
     }
 
@@ -115,20 +151,28 @@ struct Cell: Hashable { var x: Int, y: Int }
     func undo() {
         guard let last = past.popLast() else { return }
         future.append(design)
-        design = last
-        selected = nil
+        restore(last)
     }
 
     func redo() {
         guard let next = future.popLast() else { return }
         past.append(design)
-        design = next
-        selected = nil
+        restore(next)
     }
 
-    func add(_ block: String) {
-        let near: Any = target.map { ["x": $0.x, "y": $0.y] as Any } ?? NSNull()
-        apply("addBlock", [block, near])
+    private func restore(_ other: Design) {
+        design = other
+        selected = nil
+        target = nil
+        notice = nil
+    }
+
+    /// Adds a block from the library, where the person picked a cell or else in the first free place.
+    func add(_ item: Item) {
+        var values: [Any] = [item.block, target.map { ["x": $0.x, "y": $0.y] as Any } ?? NSNull()]
+        if let options = item.options { values.append(options.mapValues(Self.plain)) }
+        mode = .edit
+        apply("addBlock", values)
         target = nil
     }
 
@@ -140,25 +184,32 @@ struct Cell: Hashable { var x: Int, y: Int }
         let item = design.items[selected]
         move(selected, to: Cell(x: item.x + dx, y: item.y + dy))
     }
+
     func resize(_ index: Int, w: Int, h: Int) { apply("resizeBlock", [index, w, h]) }
     func remove(_ index: Int) { apply("removeBlock", [index]); selected = nil }
     func duplicate(_ index: Int) { apply("duplicateBlock", [index]) }
-    func resizeWidget(_ size: SizeName) { apply("resizeWidget", [size.rawValue]) }
+
+    func resizeWidget(_ size: SizeName) {
+        guard size != design.size else { return }
+        target = nil
+        apply("resizeWidget", [size.rawValue])
+    }
+
+    private static func plain(_ value: OptionValue) -> Any {
+        switch value {
+        case .text(let text): text
+        case .number(let number): number
+        }
+    }
 
     func setOption(_ index: Int, _ key: String, _ value: OptionValue?, standard: OptionValue?) {
-        let plain: (OptionValue?) -> Any = { value in
-            switch value {
-            case .text(let text)?: return text
-            case .number(let number)?: return number
-            case nil: return NSNull()
-            }
-        }
-        apply("setOption", [index, key, plain(value), plain(standard)])
+        apply("setOption", [index, key, value.map(Self.plain) ?? NSNull(), standard.map(Self.plain) ?? NSNull()])
     }
 
     func rename(_ name: String) {
         var next = design
-        next.name = name
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        next.name = trimmed.isEmpty ? "My widget" : String(trimmed.prefix(24))
         commit(next)
     }
 
@@ -171,23 +222,54 @@ struct Cell: Hashable { var x: Int, y: Int }
     func open(_ chosen: Design) {
         commit(chosen)
         selected = nil
+        target = nil
+        notice = nil
     }
 
-    func startEmpty() { open(Design(name: design.name, size: design.size, theme: design.theme)) }
+    func startEmpty(_ size: SizeName) {
+        open(Design(name: "My widget", size: size))
+        mode = .edit
+        tab = .blocks
+    }
+
+    /// Picks an empty cell on the canvas and shows the blocks that can go there.
+    func pick(_ cell: Cell?) {
+        target = cell
+        selected = nil
+        if cell != nil { tab = .blocks }
+    }
+
+    func select(_ index: Int?) {
+        selected = index
+        target = nil
+    }
 
     // MARK: Drawing
 
-    func tree() -> Node? {
-        guard let engine else { return nil }
-        return try? engine.draw(design, history: history, frame: frame)
+    /// A design drawn at a frame. Reads `history`, so views draw again when new data arrives.
+    func picture(of chosen: Design, frame: CGSize) -> Node? {
+        let history = history
+        let key = Picture(design: chosen, width: frame.width, height: frame.height)
+        if let known = drawn[key] { return known }
+        guard let node = try? engine?.draw(chosen, history: history, frame: frame) else { return nil }
+        if drawn.count > 300 { drawn.removeAll() }
+        drawn[key] = node
+        return node
     }
 
-    func blockPreview(_ id: String) -> (node: Node, size: CGSize)? {
-        guard let engine, let block = catalog?.blocks[id], let size = block.sizes.first, size.count == 2 else { return nil }
-        return try? engine.drawBlock(Item(block: id, x: 0, y: 0, w: size[0], h: size[1]), history: history)
+    func tree() -> Node? { picture(of: design, frame: frame) }
+
+    /// One block on its own, as the library shows it.
+    func picture(of item: Item) -> Node? {
+        let history = history
+        let key = Picture(design: Design(name: "", size: .large, theme: "block", items: [item]), width: 0, height: 0)
+        if let known = drawn[key] { return known }
+        guard let node = try? engine?.drawBlock(item, history: history).node else { return nil }
+        drawn[key] = node
+        return node
     }
 
-    func preview(_ chosen: Design, frame: CGSize) -> Node? { try? engine?.draw(chosen, history: history, frame: frame) }
+    func find(topic: String, words: String) -> [Found] { (try? engine?.find(design, topic: topic, query: words)) ?? [] }
 
     func inspection() -> Inspection? {
         guard let engine, let selected, design.items.indices.contains(selected) else { return nil }
@@ -198,53 +280,78 @@ struct Cell: Hashable { var x: Int, y: Int }
 
     // MARK: Saving and sending
 
-    func save() {
+    @discardableResult func save() -> String? {
         do {
             try library.save(design)
             reloadLibrary()
-            message = "Saved. Your Mac widgets can show it now."
             WidgetCenter.shared.reloadAllTimelines()
+            return nil
         } catch {
-            message = error.localizedDescription
+            return "fitget couldn't save this design. \(error.localizedDescription)"
         }
     }
 
-    func delete(_ saved: Design) {
-        try? library.delete(saved)
-        reloadLibrary()
-        WidgetCenter.shared.reloadAllTimelines()
+    /// Command-S: saves without the guide.
+    func saveQuietly() {
+        if let failure = save() { say(failure, .problem) } else { say("Saved to My designs.") }
     }
 
-    /// Sends the design, the latest script and, once, the login to the phone through iCloud.
-    func sendToPhone() -> Bool {
-        guard library.phone.exists, let engine else { return false }
+    func addToMac() {
+        let failure = save()
+        guide = Guide(destination: .mac, delivery: failure.map { .failed($0) } ?? .done, design: design)
+    }
+
+    /// Sends the design, the latest script and the login to the phone through iCloud, or shows a code to scan.
+    func sendToPhone() {
+        guide = Guide(destination: .iphone, delivery: deliver(), design: design)
+    }
+
+    private func deliver() -> Guide.Delivery {
+        guard library.phone.exists, let engine else { return .byCode }
         do {
             try library.phone.send(design)
             try library.phone.install(script: try Engine.phoneScript())
             if signedIn, let login = engine.login { try library.phone.send(login: login) }
-            message = "Sent. iCloud can take a minute to bring it to your iPhone."
-            reloadLibrary()
-            return true
         } catch {
-            message = error.localizedDescription
-            return false
+            return .failed("fitget couldn't write to Scriptable's iCloud folder. \(error.localizedDescription)")
         }
+        save()
+        reloadLibrary()
+        return .done
     }
 
-    func link() -> String? { try? engine?.link(for: design) }
+    func delete(_ saved: Design) {
+        do {
+            try library.delete(saved)
+            say("Deleted “\(saved.name)”.")
+        } catch {
+            say("fitget couldn't delete this design. \(error.localizedDescription)", .problem)
+        }
+        reloadLibrary()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func link(for design: Design) -> String? { try? engine?.link(for: design) }
 
     // MARK: Google
 
     func useClient(file text: String) throws {
         guard let engine else { return }
         let checked = try engine.checkClient(text)
-        secrets.set("fitget.client", try JSONEncoder().encode(checked).text)
+        try secrets.set("fitget.client", try JSONEncoder().encode(checked).text)
         client = checked
+    }
+
+    /// The one button for data: whatever comes next, from setting up to signing in again.
+    func connect() {
+        if client == nil { showSetup = true } else { Task { await signIn() } }
     }
 
     /// Signs in through the browser and a one-time loopback address, then loads real data.
     func signIn() async {
         guard let engine, let client, let scopes = catalog?.scopes else { return }
+        waitingForGoogle = true
+        defer { waitingForGoogle = false }
         do {
             let loopback = try SignIn.Loopback()
             let port = try await loopback.start()
@@ -258,23 +365,35 @@ struct Cell: Hashable { var x: Int, y: Int }
             let code = try SignIn.code(from: target, request: request, scopes: scopes)
             try await engine.signIn(code: code, verifier: request.verifier, redirect: request.redirect, client: client)
             signedIn = engine.isSignedIn
-            message = "Signed in. Send a design to give your iPhone the login too."
+            NSApp.activate()
+            guard signedIn else {
+                return say("Google signed you in, but fitget couldn't keep the login on this Mac. Check that your disk isn't full, then try again.", .problem)
+            }
+            expired = false
+            say("Signed in. Fetching your data. The first time takes about a minute.")
             await refresh()
         } catch {
-            message = error.localizedDescription
+            say(error.localizedDescription, .problem)
         }
     }
 
-    /// Fetches the year of history the design needs. Widgets then only fetch what's new.
+    /// Fetches what the open design needs first, then everything else for the library.
     func refresh() async {
-        guard let engine, signedIn else { return }
+        guard let engine, signedIn, !loading else { return }
         loading = true
         defer { loading = false }
         do {
-            history = try await engine.load(design, maxAge: 5 * 60_000, inWidget: false)
+            let first = try await engine.load(design, maxAge: 5 * 60_000, inWidget: false)
+            if history == nil { history = first }
+            history = try await engine.loadAll()
+            updated = .now
+            expired = false
             WidgetCenter.shared.reloadAllTimelines()
         } catch {
-            message = error.localizedDescription
+            expired = error.localizedDescription.contains("sign-in has expired")
+            say(expired ? "Your Google sign-in has expired. Sign in again to get new data." : "fitget couldn't get your data. \(error.localizedDescription)", .problem)
+            // Numbers from last time beat made-up ones.
+            if history == nil { history = try? await engine.load(design, maxAge: 1e15, inWidget: true) }
         }
     }
 }

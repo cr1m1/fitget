@@ -40,7 +40,7 @@ describe("Mac bridge", () => {
   test("the catalog decodes into Swift's Catalog: every field it needs is there", async () => {
     const { made } = await bridge();
     const catalog = JSON.parse(made.catalog());
-    for (const key of ["blocks", "order", "metrics", "themes", "themeOrder", "hues", "presets", "scopes", "ranges"]) expect(catalog).toHaveProperty(key);
+    for (const key of ["blocks", "order", "metrics", "themes", "themeOrder", "hues", "presets", "defaults", "topics", "scopes", "ranges"]) expect(catalog).toHaveProperty(key);
     for (const block of Object.values(catalog.blocks)) {
       expect(typeof block.name).toBe("string");
       expect(Array.isArray(block.sizes)).toBe(true);
@@ -75,11 +75,27 @@ describe("Mac bridge", () => {
     const added = JSON.parse(made.edit("addBlock", JSON.stringify([design, "number", null])));
     expect(added.design.items).toHaveLength(2);
     const full = JSON.parse(made.edit("addBlock", JSON.stringify([{ ...design, size: "small", items: [0, 1].flatMap((y) => [0, 1].map((x) => ({ block: "number", x, y, w: 1, h: 1 }))) }, "number", null])));
-    expect(full.message).toMatch(/room/i);
+    expect(full.design.size).toBe("medium");
+    expect(full.message).toMatch(/more room/);
     const set = JSON.parse(made.edit("setOption", JSON.stringify([design, 0, "metric", "hrv", "steps"])));
     expect(set.design.items[0].options).toEqual({ metric: "hrv" });
     const back = JSON.parse(made.edit("setOption", JSON.stringify([set.design, 0, "metric", null, "steps"])));
     expect(back.design.items[0]).not.toHaveProperty("options");
+  });
+
+  test("finds blocks for the library, with the widget size each one needs", async () => {
+    const { made } = await bridge();
+    const found = JSON.parse(made.find(JSON.stringify({ ...design, size: "small" }), "Sleep", ""));
+    expect(found[0]).toMatchObject({ item: { block: "sleep", w: 2, h: 2 }, name: "Last night", needs: "medium" });
+    expect(typeof found[0].about).toBe("string");
+    expect(JSON.parse(made.find(JSON.stringify(design), "All", "zzzz"))).toEqual([]);
+  });
+
+  test("new history replaces the kept one", async () => {
+    const { made } = await bridge();
+    const empty = made.draw(JSON.stringify(design), "{}", 344, 164);
+    expect(made.draw(JSON.stringify(design), null, 344, 164)).not.toBe(empty);
+    expect(made.draw(JSON.stringify(design), "{}", 344, 164)).toBe(empty);
   });
 
   test("geometry matches where the engine puts blocks", async () => {

@@ -49,8 +49,8 @@ This page records the decisions behind that plan. Each one says what we chose an
 - **There is one design library for the Mac and the iPhone.** The grid is relative, so one design fits both. The extra large size exists only on the Mac. If the two platforms turn out to need different designs, we split the library.
 - **Designs made on the phone stay on the phone.** They do not sync back to the Mac. Two-way sync would bring conflicts, and the Mac and web designers cover editing.
 - **The preview shows real sizes in context.**
-  - A picker chooses the device: iPhone mini, standard, Plus or Pro Max, or Mac.
-  - Each device draws its exact widget point sizes in a simple Home Screen or desktop scene, in light, dark, and tinted modes.
+  - Three views: **Edit**, **On iPhone** and **On Mac**. The last two draw the widget at its true size in a Home Screen or desktop scene, in light, dark, and tinted modes.
+  - A picker for every iPhone model was tried and dropped. The models differ by a few points, so switching between them showed nothing.
   - The Mac preview uses the same renderer as the Mac widget.
 
 ### Google sign-in
@@ -94,12 +94,12 @@ Formal verification is out of scope. fitget has no protocol complex enough to ne
    - **Done:** ESLint runs `typescript-eslint`'s strict type-checked rules and three fitget rules: `host-only`, `boundaries` and `no-export-let`. TypeScript also checks unguarded index access. The host contract runs as a test suite against the fake host and the Scriptable adapter. fast-check property tests cover the grid rules, design packing, dates and formatting.
 4. **Web designer port to React, done.** The designer in `web/` is React and Vite in strict TypeScript, and draws with `src/engine` directly through its own small host. It keeps every feature of the old designer and adds:
    - **Guided sign-in setup.** Without a client file, the designer walks through each Google Cloud step and checks the dropped file at once. A Web application client, a missing secret or a wrong file each get a sentence that says what to do.
-   - **Preview scenes.** A picker shows iPhone mini, iPhone, Plus, Pro Max and Mac at their exact widget sizes, in light, dark and tinted appearance. The engine takes a widget frame, so the Mac widget can pass WidgetKit's `displaySize`.
+   - **Preview scenes.** The widget sits at its true size on an iPhone's Home Screen or a Mac's desktop, in light, dark and tinted appearance. The engine takes a widget frame, so the Mac widget can pass WidgetKit's `displaySize`.
    - **Tests.** Unit tests cover the editing rules (now in `src/engine/editor.ts`) and the client check. Playwright drives the designer against the real server, and CI attaches a picture of every block and design to each run.
 5. **Mac app, done.** `mac/` holds a SwiftUI designer and a WidgetKit extension, made from `mac/project.yml` with XcodeGen. Both run `fitget.js` in JavaScriptCore through `FitgetKit`, a Swift package with the native host.
    - **One set of rules.** The editing rules moved from the web designer into `src/engine/editor.ts`. The Mac designer calls them through the engine, so blocks move, resize and fit the same way in both.
    - **A thin bridge.** `bridge.js` is the only JavaScript written for the Mac, and everything crosses it as JSON. It is tested in Node on every platform, and from Swift on macOS.
-   - **The login stays in the App Group.** A free Apple ID can sign a team-prefixed App Group, but not a shared keychain group. The spike found that macOS opens the App Group folder only to the app and its widget, so the login lives there.
+   - **The login stays in the App Group.** A free Apple ID can sign a team-prefixed App Group, but not a shared keychain group. The spike found that macOS opens the App Group folder only to the app and its widget, so the login lives there. When macOS refuses the folder, the app and widget share `~/Library/Application Support/fitget` instead, so saving never fails silently.
    - **Checks.** CI on macOS runs SwiftLint in strict mode, the XCTest suite and an unsigned `xcodebuild`. The tests run the host contract against a fake host and the real one, draw every preset and block in JavaScriptCore, check each SF Symbol exists, and render with SwiftUI. A lint rule flags web APIs that JavaScriptCore lacks.
 6. **v1: CI on every layer, docs and screenshots.** Every push runs, in pyramid order:
    - **Constraints:** ESLint with type-aware and fitget rules, `tsc` for the engine, the web designer and the tests, SwiftLint in strict mode, Swift warnings as errors, the size budget, built files matching their source, `npm audit`, actionlint and a gitleaks secret scan.
