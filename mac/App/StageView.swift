@@ -124,21 +124,26 @@ struct EditCanvas: View {
     /// A block's hit area: click to select it, drag to move it, Control-click for everything else.
     func block(_ index: Int, _ item: Item, _ geometry: Geometry, _ scale: CGFloat) -> some View {
         let rect = geometry.rect(x: item.x, y: item.y, w: item.w, h: item.h).scaled(scale)
-        let moving = drag?.index == index ? drag?.offset : nil
-        let line: CGFloat = designer.selected == index ? 3 : hovering == index ? 1.5 : 0
+        let moving = drag?.index == index
+        let shift: CGSize = moving ? drag?.offset ?? .zero : .zero
+        let selected = designer.selected == index
+        let line: CGFloat = selected ? 3 : hovering == index ? 1.5 : 0
+        let fill: Color = moving ? Color.accentColor.opacity(0.35) : Color.white.opacity(0.001)
+        let name: String = designer.catalog?.blocks[item.block]?.name ?? item.block
+        let traits: AccessibilityTraits = selected ? [.isButton, .isSelected] : .isButton
         let shape = RoundedRectangle(cornerRadius: 14 * scale, style: .continuous)
         return shape
-            .fill(moving == nil ? Color.white.opacity(0.001) : Color.accentColor.opacity(0.35))
+            .fill(fill)
             .overlay { shape.strokeBorder(Color.accentColor, lineWidth: line) }
             .frame(width: rect.width, height: rect.height)
             .contentShape(Rectangle())
-            .offset(x: rect.minX + (moving?.width ?? 0), y: rect.minY + (moving?.height ?? 0))
+            .offset(x: rect.minX + shift.width, y: rect.minY + shift.height)
             .onHover { hovering = $0 ? index : nil }
-            .onTapGesture { designer.select(designer.selected == index ? nil : index); focused = true }
+            .onTapGesture { designer.select(selected ? nil : index); focused = true }
             .gesture(dragging(index, geometry, scale))
             .contextMenu { menu(index, item) }
-            .accessibilityLabel(designer.catalog?.blocks[item.block]?.name ?? item.block)
-            .accessibilityAddTraits(designer.selected == index ? [.isButton, .isSelected] : .isButton)
+            .accessibilityLabel(name)
+            .accessibilityAddTraits(traits)
     }
 
     @ViewBuilder func menu(_ index: Int, _ item: Item) -> some View {
@@ -183,9 +188,14 @@ struct EditCanvas: View {
     }
 
     func emptyCells(_ geometry: Geometry) -> [Cell] {
-        let taken = Set(designer.design.items.flatMap { item in
-            (item.x..<item.x + item.w).flatMap { x in (item.y..<item.y + item.h).map { Cell(x: x, y: $0) } }
-        })
-        return (0..<geometry.rows).flatMap { y in (0..<geometry.cols).map { Cell(x: $0, y: y) } }.filter { !taken.contains($0) }
+        let items = designer.design.items
+        var cells: [Cell] = []
+        for y in 0..<geometry.rows {
+            for x in 0..<geometry.cols {
+                let taken = items.contains { $0.x <= x && x < $0.x + $0.w && $0.y <= y && y < $0.y + $0.h }
+                if !taken { cells.append(Cell(x: x, y: y)) }
+            }
+        }
+        return cells
     }
 }
