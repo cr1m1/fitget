@@ -126,7 +126,18 @@ export class HealthData {
     const known = cache[day];
     return known !== undefined ? known : (cache[day] = metricById(id).at(this, day));
   }
-  now(id: string) { return this.on(id, this.today); }
+  /**
+   * Today's value. Sleep and vitals only arrive once you wake up, so until then this is yesterday's.
+   * Running totals such as steps start again at midnight, so they never fall back.
+   */
+  now(id: string) { return this.on(id, this.dayOf(id)); }
+  /** The day now() reads. */
+  dayOf(id: string): Day {
+    const yesterday = addDays(this.today, -1);
+    return !metricById(id).total && this.on(id, this.today) === null && this.on(id, yesterday) !== null ? yesterday : this.today;
+  }
+  /** Whether now() is still showing yesterday. */
+  waiting(id: string) { return this.dayOf(id) !== this.today; }
   /** The last n days, oldest first, ending today. */
   days(n: number) { return Array.from({ length: n }, (_, i) => addDays(this.today, i - n + 1)); }
   series(id: string, n: number) { return this.days(n).map((day) => this.on(id, day)); }

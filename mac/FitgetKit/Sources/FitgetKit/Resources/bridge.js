@@ -2,13 +2,19 @@
 // so Swift's Codable types are the only schema. Edit this with Engine.swift.
 (function (api, sampleHistory) {
   const parse = (text) => (text === null || text === undefined ? null : JSON.parse(text));
-  const data = (history) => new api.HealthData(parse(history) ?? sampleHistory(api.today()));
+  // A year of history is slow to read, and every preview asks for the same one, so the last is kept for the day.
+  let kept = null;
+  const data = (history) => {
+    const today = api.today();
+    if (kept?.today !== today || kept.history !== history) kept = { today, history, data: new api.HealthData(parse(history) ?? sampleHistory(today)) };
+    return kept.data;
+  };
   const metrics = Object.fromEntries(Object.entries(api.METRICS).map(([id, m]) => [id, { name: m.name, short: m.short, unit: m.unit, icon: m.icon, hue: m.hue, goal: m.goal }]));
   var host;
   return {
     catalog() {
       const ranges = Object.fromEntries([7, 14, 30, 90, 365].map((n) => [String(n), api.rangeName(n)]));
-      return JSON.stringify({ blocks: api.BLOCKS, order: Object.keys(api.BLOCKS), metrics, themes: api.THEMES, themeOrder: Object.keys(api.THEMES), hues: api.HUES, presets: api.PRESETS, scopes: api.SCOPES, ranges });
+      return JSON.stringify({ blocks: api.BLOCKS, order: Object.keys(api.BLOCKS), metrics, themes: api.THEMES, themeOrder: Object.keys(api.THEMES), hues: api.HUES, presets: api.PRESETS, defaults: api.DEFAULTS, topics: api.editor.TOPICS, scopes: api.SCOPES, ranges });
     },
     draw(design, history, width, height) {
       return JSON.stringify(api.drawDesign(api.checkDesign(JSON.parse(design)), data(history), [width, height]));
@@ -22,6 +28,12 @@
       box.size = size;
       api.drawBlock(box, it, d);
       return JSON.stringify(box);
+    },
+    // The library's blocks for a topic and some words. `needs` is the widget size each one takes, null when even large is full.
+    find(design, topic, query) {
+      const d = JSON.parse(design);
+      return JSON.stringify(api.editor.findBlocks(topic, query).map(({ block, group, w, h, options }) => (
+        { item: { block, x: 0, y: 0, w, h, options }, group, name: api.BLOCKS[block].name, about: api.BLOCKS[block].about, needs: api.editor.sizeFor(d, block) })));
     },
     check(design) {
       try { api.checkDesign(JSON.parse(design)); return null; } catch (error) { return error.message; }
@@ -66,6 +78,10 @@
     // The widget fetches only what's new; the app fetches the whole year.
     load(design, maxAge, inWidget) {
       return api.loadHistory(api.typesFor(JSON.parse(design)), { maxAge, inWidget }).then((result) => JSON.stringify(result.history));
+    },
+    // Everything Google has, so every block in the library can show real numbers.
+    loadAll(maxAge) {
+      return api.loadHistory(Object.keys(api.TYPES), { maxAge, inWidget: false }).then((result) => JSON.stringify(result.history));
     },
     signIn(fields) {
       return api.signIn(JSON.parse(fields)).then(() => "");

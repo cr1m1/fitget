@@ -3,7 +3,7 @@
 import { typesFor } from "../engine/blocks";
 import { type TypeId, TYPES } from "../engine/datatypes";
 import { MINUTE } from "../engine/dates";
-import { checkDesign, DEFAULTS, type Design, drawDesign, type PackedDesign, unpackDesign } from "../engine/designs";
+import { checkDesign, DEFAULTS, type Design, drawDesign, MAC_FRAMES, type PackedDesign, unpackDesign } from "../engine/designs";
 import { signedIn, SignedOut, signIn } from "../engine/google";
 import { adoptLogin, cloud, files, loadHistory } from "../engine/history";
 import { LOCK, LOCK_METRICS } from "../engine/lock";
@@ -38,12 +38,23 @@ export async function savedDesigns() {
   return [...here.filter((design) => !sent.some((other) => sameDesign(design, other))), ...sent];
 }
 
-/** The design named in the widget's Parameter, or the newest saved one of its size, or the built-in one. */
-export function chooseDesign(designs: Design[], family: string, parameter?: string | null): Design {
+/**
+ * What a widget's Parameter asks for: a design's name, "mac", or both, as in "Sleep lab, mac".
+ * A Mac shows iPhone widgets in its own, smaller sizes and doesn't say so, so "mac" is how the widget finds out.
+ */
+export function readParameter(parameter: string | null | undefined, designs: Design[]): { name: string; mac: boolean } {
+  const text = (parameter ?? "").trim();
+  const rest = /^(.*?)(?:^|[\s,]+)mac$/i.exec(text)?.[1];
+  // A design can be called "Big Mac".
+  return rest === undefined || designs.some((design) => sameName(design.name, text)) ? { name: text, mac: false } : { name: rest, mac: true };
+}
+
+/** The design with that name, or the newest saved one of the widget's size, or the built-in one. */
+export function chooseDesign(designs: Design[], family: string, name = ""): Design {
   const fits = designs.filter((design) => design.size === family);
-  if (parameter) {
-    const named = fits.find((design) => sameName(design.name, parameter));
-    if (!named) throw new Error(`No ${family} design named "${parameter}"`);
+  if (name) {
+    const named = fits.find((design) => sameName(design.name, name));
+    if (!named) throw new Error(`No ${family} design named "${name}"`);
     return named;
   }
   return fits[fits.length - 1] ?? (DEFAULTS as Partial<Record<string, Design>>)[family] ?? DEFAULTS.large;
@@ -60,9 +71,11 @@ export async function runInWidget() {
       const { history } = await loadHistory([...new Set(LOCK_METRICS.flatMap((id) => metricById(id).needs))], { maxAge, inWidget: true });
       lock((widget = new ListWidget()), new HealthData(history));
     } else {
-      const design = chooseDesign(await savedDesigns(), family, args.widgetParameter);
+      const designs = await savedDesigns();
+      const { name, mac } = readParameter(args.widgetParameter, designs);
+      const design = chooseDesign(designs, family, name);
       const { history } = await loadHistory(typesFor(design), { maxAge, inWidget: true });
-      widget = drawDesign(design, new HealthData(history));
+      widget = drawDesign(design, new HealthData(history), mac ? MAC_FRAMES[design.size] : undefined);
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

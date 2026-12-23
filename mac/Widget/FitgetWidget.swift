@@ -30,13 +30,15 @@ struct ChooseDesign: WidgetConfigurationIntent {
 
 struct Entry: TimelineEntry {
     let date: Date
-    let node: Node?
-    let note: String?
+    /// The widget as drawn for a frame, or nil with a note that says why there is none.
+    var node: Node?
+    var frame = CGSize.zero
+    var note: String?
 }
 
 /// Draws with the same engine as the phone. Each refresh fetches only what's new and falls back to saved history.
 struct Provider: AppIntentTimelineProvider {
-    func placeholder(in _: Context) -> Entry { Entry(date: .now, node: nil, note: nil) }
+    func placeholder(in _: Context) -> Entry { Entry(date: .now) }
 
     func snapshot(for configuration: ChooseDesign, in context: Context) async -> Entry {
         await entry(for: configuration, in: context, fetch: false)
@@ -54,22 +56,23 @@ struct Provider: AppIntentTimelineProvider {
         default: .medium
         }
         let saved = Library().designs()
-        let design = configuration.design?.design ?? saved.last(where: { $0.size == size })
-        guard let design else { return Entry(date: .now, node: nil, note: "Make a \(size.rawValue) design in fitget and save it.") }
         do {
             let engine = try Engine(host: SystemHost())
-            var history: String?
-            var note: String?
-            if engine.isSignedIn {
-                history = try? await engine.load(design, maxAge: fetch ? 15 * 60_000 : 1e15, inWidget: true)
-                if history == nil { history = try? await engine.load(design, maxAge: 1e15, inWidget: true) }
-            } else {
-                note = "Sample data. Sign in with Google in fitget."
+            // The chosen design, else the newest of this size, else the built-in one, so a new widget always shows something.
+            let chosen = configuration.design?.design
+            guard let design = try chosen ?? saved.last(where: { $0.size == size }) ?? engine.catalog().defaults[size.rawValue] else {
+                return Entry(date: .now, note: "Make a \(size.rawValue) design in fitget.")
             }
-            let node = try engine.draw(design, history: history, frame: context.displaySize)
-            return Entry(date: .now, node: node, note: note)
+            guard engine.isSignedIn else {
+                return Entry(date: .now, node: try engine.draw(design, frame: context.displaySize), frame: context.displaySize, note: "Sample data. Connect in fitget.")
+            }
+            var history = try? await engine.load(design, maxAge: fetch ? 15 * 60_000 : 1e15, inWidget: true)
+            if history == nil { history = try? await engine.load(design, maxAge: 1e15, inWidget: true) }
+            // Made-up numbers would look real here, so without any history the widget says so instead.
+            guard let history else { return Entry(date: .now, note: "Can't reach Google Health. Open fitget to refresh.") }
+            return Entry(date: .now, node: try engine.draw(design, history: history, frame: context.displaySize), frame: context.displaySize)
         } catch {
-            return Entry(date: .now, node: nil, note: error.localizedDescription)
+            return Entry(date: .now, note: error.localizedDescription)
         }
     }
 }
@@ -83,15 +86,27 @@ struct EntryView: View {
 
     var body: some View {
         if let node = entry.node {
-            NodeView(node: node, look: look)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .overlay(alignment: .bottomTrailing) {
-                    if let note = entry.note { Text(note).font(.system(size: 9)).foregroundStyle(.secondary).padding(6) }
+            GeometryReader { room in
+                // The desktop and Notification Center can give a widget another size than it was drawn for. It's scaled to fit, never cut off.
+                let scale = min(room.size.width / max(entry.frame.width, 1), room.size.height / max(entry.frame.height, 1))
+                NodeView(node: node, look: look, scale: scale)
+                    .frame(width: entry.frame.width * scale, height: entry.frame.height * scale, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .overlay(alignment: .bottom) {
+                if let note = entry.note {
+                    Text(note).font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(.white)
+                        .padding(.horizontal, 9).padding(.vertical, 4).background(.black.opacity(0.7), in: Capsule()).padding(6)
                 }
-                .containerBackground(for: .widget) { Rectangle().fill(node.background(look)) }
+            }
+            .containerBackground(for: .widget) { Rectangle().fill(node.background(look)) }
         } else {
-            Text(entry.note ?? "fitget").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
-                .containerBackground(.background, for: .widget)
+            VStack(spacing: 8) {
+                Image(systemName: "heart.text.square").font(.title2)
+                Text(entry.note ?? "fitget").font(.callout).multilineTextAlignment(.center)
+            }
+            .foregroundStyle(.secondary).padding()
+            .containerBackground(.background, for: .widget)
         }
     }
 }

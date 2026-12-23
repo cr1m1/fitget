@@ -58,8 +58,10 @@ export function widgetSize(size: SizeName): [number, number] {
   return ({ small: [short, short], medium: [wide, short], large: [wide, tall] } as Record<SizeName, [number, number]>)[size];
 }
 
-/** Points covered by an area of grid cells, with the gaps inside it. */
-/** `frame` is the widget's size in points. Hosts that know it, such as WidgetKit's displaySize, pass it in. */
+/** Widget sizes on a Mac desktop, in points. An iPhone's widgets take these when the Mac shows them. */
+export const MAC_FRAMES: Record<SizeName, [number, number]> = { small: [164, 164], medium: [344, 164], large: [344, 344] };
+
+/** Points covered by an area of grid cells, with the gaps inside it. `frame` is the widget's size in points. Hosts that know it, such as WidgetKit's displaySize, pass it in. */
 export function areaSize(size: SizeName, { w, h }: Pick<Area, "w" | "h">, frame: [number, number] = widgetSize(size)) {
   const { cols, rows } = SIZES[size];
   const [width, height] = frame;

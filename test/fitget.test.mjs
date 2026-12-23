@@ -200,6 +200,29 @@ test("a misspelled Parameter says which name is missing", async () => {
   assert.match(shown(await run({ family: "medium", parameter: "Evning", store: login(), files: stored(sample), respond: google(sample) })), /No medium design named "Evning"/);
 });
 
+test("a Parameter ending in mac draws at the Mac's sizes, with or without a design's name", async () => {
+  const width = (out) => out.widget.children[0].size.width;
+  const large = { ...mine, name: "Big Mac", size: "large", items: [{ block: "table", x: 0, y: 0, w: 4, h: 4 }] };
+  const files = { ...stored(sample), "/cloud/fitget/designs.json": JSON.stringify([large]) };
+  const show = (parameter) => run({ family: "large", parameter, store: login(), files, respond: google(sample) });
+  const phone = width(await show(null));
+  for (const parameter of ["mac", "Mac ", "Big Mac, mac"]) assert.equal(width(await show(parameter)), 344 - 28, parameter);
+  assert.equal(width(await show("big mac")), phone);
+  assert.match(shown(await show("Other, mac")), /No large design named "Other"/);
+});
+
+test("after midnight, sleep and vitals show yesterday until today's arrive, and totals start again", () => {
+  const nights = last([{ asleep: 400, awake: 20, deep: 60, rem: 80, light: 260, start: 0, end: 420 }, undefined]);
+  const d = data({ sleep: nights, "daily-heart-rate-variability": last([48, undefined]), steps: last([9000, undefined]) });
+  assert.equal(d.now("sleep"), 400);
+  assert.equal(d.waiting("hrv"), true);
+  assert.equal(d.now("steps"), null);
+  const text = texts(drawDesign(one("sleep", 2, 2), d)).join(" ");
+  assert.match(text, /Yesterday/);
+  assert.match(text, /6 h 40 m/);
+  assert.equal(data({ "daily-heart-rate-variability": last([48, undefined, undefined]) }).now("hrv"), null);
+});
+
 test("a design link pasted before signing in is saved, and says sign-in is still needed", async () => {
   const files = {};
   const out = await run({ files, clipboard: `scriptable:///run/fitget?design=${encode(mine)}`, answers: ["Paste link"], respond: offline });

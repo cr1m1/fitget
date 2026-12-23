@@ -51,6 +51,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.fitget
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
   FitgetWidget:
     type: app-extension
@@ -73,6 +74,8 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
         com.apple.security.application-groups: ["$(FITGET_APP_GROUP)"]
+        # Where the app shares designs, history and the login when macOS refuses it the App Group. See SharedFolder in Host.swift.
+        com.apple.security.temporary-exception.files.home-relative-path.read-write: ["/Library/Application Support/fitget/"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.fitget.widget

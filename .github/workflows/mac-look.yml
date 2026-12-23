@@ -1,0 +1,22 @@
+# TEMPORARY, removed before review: pictures of the running Mac app, in the log.
+name: Mac look
+on:
+  push:
+    branches: [claude/magical-cannon-toctb4]
+permissions:
+  contents: read
+concurrency:
+  group: look-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: bash .github/look.sh
