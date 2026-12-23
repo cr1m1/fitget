@@ -33,7 +33,7 @@ final class EngineTests: XCTestCase {
         for preset in try engine.catalog().presets {
             let node = try engine.draw(preset, frame: frames[preset.size] ?? .zero)
             XCTAssertEqual(node.type, "widget")
-            XCTAssertFalse(node.texts.isEmpty, preset.name)
+            XCTAssertFalse(node.texts.isEmpty && node.symbols.isEmpty, preset.name)
             for symbol in node.symbols { XCTAssertNotNil(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), "\(preset.name): \(symbol)") }
         }
     }

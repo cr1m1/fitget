@@ -178,7 +178,10 @@ struct AppTile: View {
     let side: CGFloat
     let look: Look
 
-    static let symbols = ["message.fill", "camera.fill", "map.fill", "music.note", "envelope.fill", "calendar", "cloud.sun.fill", "clock.fill", "book.fill", "cart.fill", "gamecontroller.fill", "photo.fill"]
+    static let symbols = [
+        "message.fill", "camera.fill", "map.fill", "music.note", "envelope.fill", "calendar", "cloud.sun.fill", "clock.fill",
+        "book.fill", "cart.fill", "gamecontroller.fill", "photo.fill",
+    ]
     static let hues: [Color] = [.green, .gray, .teal, .pink, .blue, .red, .cyan, .orange, .brown, .indigo, .purple, .mint]
 
     var body: some View {
